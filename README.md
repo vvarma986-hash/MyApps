@@ -55,7 +55,7 @@ GitHub Actions runs the unit tests on feature-branch pushes and pull requests to
 
 `main` is the shared stable branch. Do not push feature work directly to it. Create a short-lived feature branch from the latest `main`, run tests, push the branch, and open a pull request targeting `main`. Use a separate feature branch for each task rather than reusing a permanent feature branch.
 
-**One-time repository setup:** the full project is currently on `existing-work`, while remote `main` is still at the initial commit. Import it through a PR before starting feature branches. Follow [the development workflow](docs/development-workflow.md); after the import PR is merged, remove this one-time setup note.
+The initial project import has been merged into `main`. Follow [the development workflow](docs/development-workflow.md) for all future changes.
 
 ## Data safety
 
