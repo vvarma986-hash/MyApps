@@ -1,0 +1,204 @@
+package com.shreejewellers.app.ui.screens.customers
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.shreejewellers.app.data.entity.CustomerEntity
+import com.shreejewellers.app.data.repository.AppRepository
+import kotlinx.coroutines.launch
+
+@Composable
+fun CustomersScreen() {
+    val context = LocalContext.current
+    val repository = remember(context) { AppRepository(context) }
+    var searchText by remember { mutableStateOf("") }
+    var showAddCustomer by remember { mutableStateOf(false) }
+    val customersFlow = remember(repository, searchText) { repository.observeCustomers(searchText) }
+    val customers by customersFlow.collectAsState(initial = emptyList())
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Customers", style = MaterialTheme.typography.headlineMedium)
+                Button(onClick = { showAddCustomer = true }) { Text("Add customer") }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                label = { Text("Search name or mobile") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+        }
+        if (customers.isEmpty()) {
+            item {
+                Text(
+                    if (searchText.isBlank()) "No customers registered yet. Add a customer to get started."
+                    else "No customers match this search.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
+        items(customers, key = { it.customerId }) { customer ->
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(customer.fullName, style = MaterialTheme.typography.titleLarge)
+                    Text(customer.mobileNumber, style = MaterialTheme.typography.bodyMedium)
+                    if (customer.address.isNotBlank()) Text(customer.address)
+                    if (customer.city.isNotBlank() || customer.district.isNotBlank()) {
+                        Text(listOf(customer.city, customer.district).filter(String::isNotBlank).joinToString(", "))
+                    }
+                    Text("Customer #${customer.customerId}", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+
+    if (showAddCustomer) {
+        AddCustomerDialog(
+            repository = repository,
+            onDismiss = { showAddCustomer = false },
+            onSaved = { showAddCustomer = false },
+        )
+    }
+}
+
+@Composable
+private fun AddCustomerDialog(
+    repository: AppRepository,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
+    var alternateMobile by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf("") }
+    var district by remember { mutableStateOf("") }
+    var pinCode by remember { mutableStateOf("") }
+    var remarks by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Register customer") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(name, { name = it }, label = { Text("Full name *") }, singleLine = true)
+                OutlinedTextField(
+                    mobile,
+                    { mobile = it },
+                    label = { Text("Mobile number *") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    alternateMobile,
+                    { alternateMobile = it },
+                    label = { Text("Alternate mobile") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                )
+                OutlinedTextField(address, { address = it }, label = { Text("Address") })
+                OutlinedTextField(city, { city = it }, label = { Text("Village / city") }, singleLine = true)
+                OutlinedTextField(district, { district = it }, label = { Text("District") }, singleLine = true)
+                OutlinedTextField(
+                    pinCode,
+                    { pinCode = it.filter(Char::isDigit).take(10) },
+                    label = { Text("PIN code") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+                OutlinedTextField(remarks, { remarks = it }, label = { Text("Remarks") })
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (saving) CircularProgressIndicator()
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving,
+                onClick = {
+                    if (name.isBlank() || mobile.isBlank()) {
+                        error = "Customer name and mobile number are required."
+                        return@TextButton
+                    }
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            repository.addCustomer(
+                                CustomerEntity(
+                                    fullName = name.trim(),
+                                    mobileNumber = mobile.trim(),
+                                    alternateMobile = alternateMobile.trim().ifBlank { null },
+                                    address = address.trim(),
+                                    city = city.trim(),
+                                    district = district.trim(),
+                                    pinCode = pinCode.trim(),
+                                    registrationDateEpoch = System.currentTimeMillis(),
+                                    remarks = remarks.trim().ifBlank { null },
+                                )
+                            )
+                            onSaved()
+                        } catch (e: Exception) {
+                            error = e.message ?: "Customer could not be saved."
+                            saving = false
+                        }
+                    }
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}

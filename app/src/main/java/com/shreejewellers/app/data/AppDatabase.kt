@@ -1,0 +1,95 @@
+package com.shreejewellers.app.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.shreejewellers.app.data.dao.AppSettingsDao
+import com.shreejewellers.app.data.dao.AuditLogDao
+import com.shreejewellers.app.data.dao.CustomerDao
+import com.shreejewellers.app.data.dao.GoldRateDao
+import com.shreejewellers.app.data.dao.JewelleryItemDao
+import com.shreejewellers.app.data.dao.LoanDao
+import com.shreejewellers.app.data.dao.LoanTransactionDao
+import com.shreejewellers.app.data.entity.AppSettingEntity
+import com.shreejewellers.app.data.entity.AuditLogEntity
+import com.shreejewellers.app.data.entity.CustomerEntity
+import com.shreejewellers.app.data.entity.GoldRateEntity
+import com.shreejewellers.app.data.entity.JewelleryItemEntity
+import com.shreejewellers.app.data.entity.LoanEntity
+import com.shreejewellers.app.data.entity.LoanTransactionEntity
+import com.shreejewellers.app.security.SecurityManager
+import net.sqlcipher.database.SQLiteDatabase
+import net.sqlcipher.database.SupportFactory
+
+@Database(
+    entities = [
+        CustomerEntity::class,
+        LoanEntity::class,
+        JewelleryItemEntity::class,
+        GoldRateEntity::class,
+        LoanTransactionEntity::class,
+        AuditLogEntity::class,
+        AppSettingEntity::class,
+    ],
+    version = 2,
+    exportSchema = true,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun customerDao(): CustomerDao
+    abstract fun loanDao(): LoanDao
+    abstract fun transactionDao(): LoanTransactionDao
+    abstract fun jewelleryItemDao(): JewelleryItemDao
+    abstract fun goldRateDao(): GoldRateDao
+    abstract fun auditLogDao(): AuditLogDao
+    abstract fun settingsDao(): AppSettingsDao
+
+    companion object {
+        const val VERSION = 2
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_loans_loanCode ON loans(loanCode)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_loans_customerId ON loans(customerId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_loans_status_isArchived ON loans(status, isArchived)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_jewellery_items_loanId ON jewellery_items(loanId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_gold_rates_purity_dateEpoch ON gold_rates(purity, dateEpoch)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_loan_transactions_loanId_paymentDateEpoch ON loan_transactions(loanId, paymentDateEpoch)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_loan_transactions_customerId_paymentDateEpoch ON loan_transactions(customerId, paymentDateEpoch)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_loan_transactions_reversalOfTransactionId ON loan_transactions(reversalOfTransactionId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_loan_transactions_receiptNumber ON loan_transactions(receiptNumber)")
+            }
+        }
+
+        @Volatile
+        private var INSTANCE: AppDatabase? = null
+
+        @Synchronized
+        fun getInstance(context: Context): AppDatabase {
+            val appContext = context.applicationContext
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: run {
+                    SQLiteDatabase.loadLibs(appContext)
+                    Room.databaseBuilder(
+                        appContext,
+                        AppDatabase::class.java,
+                        "shree_jewellers.db",
+                    )
+                        .openHelperFactory(
+                            SupportFactory(SecurityManager.databasePassphrase(appContext), null, true)
+                        )
+                        .addMigrations(MIGRATION_1_2)
+                        .build()
+                        .also { INSTANCE = it }
+                }
+            }
+        }
+
+        @Synchronized
+        fun closeForMaintenance() {
+            INSTANCE?.close()
+            INSTANCE = null
+        }
+    }
+}

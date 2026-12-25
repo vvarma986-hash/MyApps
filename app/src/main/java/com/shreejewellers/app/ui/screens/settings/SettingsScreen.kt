@@ -1,0 +1,302 @@
+package com.shreejewellers.app.ui.screens.settings
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.shreejewellers.app.backup.BackupManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun SettingsScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showBackupPasswordDialog by remember { mutableStateOf(false) }
+    var showRestoreConfirmation by remember { mutableStateOf(false) }
+    var pendingPassword by remember { mutableStateOf<CharArray?>(null) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var backupMode by remember { mutableStateOf(BackupMode.CREATE) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val createBackup = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val password = pendingPassword
+        pendingPassword = null
+        if (uri != null && password != null) {
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { BackupManager(context).createBackup(uri, password) }
+                    status = "Encrypted backup created. Store it separately from this phone."
+                } catch (e: Exception) {
+                    error = e.message ?: "Backup could not be created."
+                } finally {
+                    password.fill('\u0000')
+                    busy = false
+                }
+            }
+        } else {
+            password?.fill('\u0000')
+        }
+    }
+
+    val selectBackup = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && pendingPassword != null) {
+            pendingRestoreUri = uri
+            showRestoreConfirmation = true
+        } else {
+            pendingPassword?.fill('\u0000')
+            pendingPassword = null
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { Text("Settings & data protection", style = MaterialTheme.typography.headlineMedium) }
+        item {
+            SettingCard(
+                title = "Encrypted local database",
+                detail = "Records are stored in app-private storage in an SQLCipher database. " +
+                    "The database passphrase is protected by Android Keystore-backed encrypted preferences.",
+            )
+        }
+        item {
+            SettingCard(
+                title = "Encrypted backup and restore",
+                detail = "Create an AES-GCM encrypted backup and save it outside the app. " +
+                    "Restoring replaces this device's current records after password and database integrity checks. " +
+                    "Always keep a separate copy of the backup password.",
+            )
+        }
+        item {
+            Button(
+                enabled = !busy,
+                onClick = {
+                    backupMode = BackupMode.CREATE
+                    pendingPassword = null
+                    error = null
+                    status = null
+                    showBackupPasswordDialog = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Create encrypted backup") }
+        }
+        item {
+            Button(
+                enabled = !busy,
+                onClick = {
+                    backupMode = BackupMode.RESTORE
+                    pendingPassword = null
+                    error = null
+                    status = null
+                    showBackupPasswordDialog = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Restore from encrypted backup") }
+        }
+        if (busy) item { CircularProgressIndicator() }
+        error?.let { message ->
+            item { Text(message, color = MaterialTheme.colorScheme.error) }
+        }
+        status?.let { message ->
+            item { Text(message, color = MaterialTheme.colorScheme.primary) }
+        }
+        item {
+            SettingCard(
+                title = "Screen privacy",
+                detail = "Screenshots and Android recent-app previews are blocked.",
+            )
+        }
+        item {
+            SettingCard(
+                title = "Still required before production use",
+                detail = "Backup recovery has not been tested on your phone. Also incomplete: app PIN/biometric unlock, " +
+                    "customer document/photo encryption, additional configurable loan rules, reminders, PDF receipts, " +
+                    "and independent security/financial review. Keep a verified second backup before relying on records.",
+                warning = true,
+            )
+        }
+    }
+
+    if (showBackupPasswordDialog) {
+        BackupPasswordDialog(
+            mode = backupMode,
+            onDismiss = { showBackupPasswordDialog = false },
+            onConfirm = { password ->
+                showBackupPasswordDialog = false
+                pendingPassword = password
+                if (backupMode == BackupMode.CREATE) {
+                    createBackup.launch("ShreeJewellers-${System.currentTimeMillis()}.sjbackup")
+                } else {
+                    selectBackup.launch(arrayOf("application/octet-stream", "*/*"))
+                }
+            },
+        )
+    }
+
+    if (showRestoreConfirmation) {
+        AlertDialog(
+            onDismissRequest = {
+                showRestoreConfirmation = false
+                pendingRestoreUri = null
+                pendingPassword?.fill('\u0000')
+                pendingPassword = null
+            },
+            title = { Text("Replace current records?") },
+            text = {
+                Text(
+                    "The selected backup will replace the data on this phone. A private encrypted safety copy " +
+                        "will be saved first. Do not continue unless you have another copy of important records.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = pendingRestoreUri
+                    val password = pendingPassword
+                    pendingRestoreUri = null
+                    pendingPassword = null
+                    showRestoreConfirmation = false
+                    if (uri != null && password != null) {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    BackupManager(context).restoreBackup(uri, password)
+                                }
+                                status = "Backup restored and database integrity checks passed."
+                            } catch (e: Exception) {
+                                error = e.message ?: "Backup could not be restored."
+                            } finally {
+                                password.fill('\u0000')
+                                busy = false
+                            }
+                        }
+                    }
+                }) { Text("Restore and replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showRestoreConfirmation = false
+                    pendingRestoreUri = null
+                    pendingPassword?.fill('\u0000')
+                    pendingPassword = null
+                }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+private enum class BackupMode { CREATE, RESTORE }
+
+@Composable
+private fun BackupPasswordDialog(
+    mode: BackupMode,
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (mode == BackupMode.CREATE) "Protect backup" else "Unlock backup") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Backup password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                )
+                if (mode == BackupMode.CREATE) {
+                    OutlinedTextField(
+                        value = confirmation,
+                        onValueChange = { confirmation = it },
+                        label = { Text("Confirm password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                    )
+                    Text("Use at least 10 characters and store the password separately. It cannot be recovered.")
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when {
+                    password.length < 10 -> error = "Use at least 10 characters."
+                    mode == BackupMode.CREATE && password != confirmation -> error = "Passwords do not match."
+                    else -> onConfirm(password.toCharArray())
+                }
+            }) { Text(if (mode == BackupMode.CREATE) "Choose file" else "Select backup") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SettingCard(title: String, detail: String, warning: Boolean = false) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
