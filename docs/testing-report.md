@@ -2,7 +2,7 @@
 
 ## Unit test coverage
 
-The current JVM unit test suite is `app/src/test/java/com/shreejewellers/app/FinancialCalculatorTest.kt`. It contains five tests covering simple-interest rounding and elapsed days, gold valuation by purity, principal/interest payment balance effects, payment reversal, and invalid purity input.
+The JVM unit tests include five financial-calculator tests in `FinancialCalculatorTest.kt` and three PIN-hashing tests in `AppPinHasherTest.kt`. They cover simple-interest rounding and elapsed days, gold valuation by purity, payment balance effects and reversal, invalid purity input, salted PIN verification, and invalid PIN format.
 
 Run the suite from the repository root on Windows:
 

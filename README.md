@@ -17,17 +17,19 @@ This is an active prototype, not a production-certified financial system. Do not
 - Full loan settlement entries and audit history
 - Room/SQLCipher database; database key protected with Android Keystore-backed encrypted preferences
 - Room database migration from version 1 to 2, indexes, and screenshot/recent-app preview blocking
+- Six-digit app PIN with optional strong biometric unlock, a five-minute inactivity lock, and temporary lockout after repeated incorrect PINs
 - Password-based AES-GCM encrypted backup and restore, including integrity checks and a private pre-restore safety copy
-- Five focused financial calculator unit tests
+- Customer details can be edited; customers can be archived and restored without removing loan history
+- Five financial calculator tests and three PIN hashing tests
 
 ## Known gaps
 
 - Backup/restore has compile validation but not an end-to-end physical-device round-trip test; use test data and verify an export/restore before relying on it
 - Internal safety copies have no user-facing recovery browser
-- Customer editing/archive, customer photos/documents and encrypted image storage
+- Customer photos/documents and encrypted attachment storage
 - Historical gold valuation selection, configurable risk thresholds, notification/background risk checks
 - Reminder calendar and notifications
-- PIN/biometric unlock, inactivity timeout
+- No PIN recovery if the PIN is forgotten and biometric unlock is unavailable
 - PDF receipts, business-grade reports, CSV export/reconciliation
 - SMS/WhatsApp consent/history and messaging
 - Full date/rate/payment rule configuration, finance/accounting review, privacy/security review
