@@ -167,7 +167,14 @@ fun AppLockGate(
                                 error = null
                                 pin = ""
                             } else {
-                                error = "Incorrect PIN."
+                                val remaining = withContext(Dispatchers.IO) {
+                                    SecurityManager.pinLockoutRemainingMillis(context)
+                                }
+                                error = if (remaining > 0) {
+                                    "Too many incorrect attempts. Try again in ${(remaining + 999) / 1000} seconds."
+                                } else {
+                                    "Incorrect PIN."
+                                }
                                 pin = ""
                             }
                         }

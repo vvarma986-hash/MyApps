@@ -1,10 +1,12 @@
 package com.shreejewellers.app.ui.screens.settings
 
 import android.net.Uri
+import androidx.biometric.BiometricManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.shreejewellers.app.backup.BackupManager
+import com.shreejewellers.app.security.SecurityManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +55,17 @@ fun SettingsScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var biometricEnabled by remember { mutableStateOf(SecurityManager.biometricUnlockEnabled(context)) }
+    var showPinChange by remember { mutableStateOf(false) }
+    var currentPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var pinBusy by remember { mutableStateOf(false) }
+    val biometricAvailable = remember(context) {
+        BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+    }
 
     val createBackup = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -149,10 +164,56 @@ fun SettingsScreen() {
         }
         item {
             SettingCard(
+                title = "App lock",
+                detail = "A six-digit PIN is required to open the app. It locks after five minutes without activity.",
+            )
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Biometric unlock", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (biometricAvailable) "Use an enrolled strong biometric as an optional unlock."
+                        else "No supported strong biometric is enrolled on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = biometricEnabled,
+                    enabled = biometricAvailable,
+                    onCheckedChange = { enabled ->
+                        try {
+                            SecurityManager.setBiometricUnlockEnabled(context, enabled)
+                            biometricEnabled = enabled
+                            error = null
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Biometric setting could not be changed."
+                        }
+                    },
+                )
+            }
+        }
+        item {
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    currentPin = ""
+                    newPin = ""
+                    confirmPin = ""
+                    pinError = null
+                    showPinChange = true
+                },
+            ) { Text("Change app PIN") }
+        }
+        item {
+            SettingCard(
                 title = "Still required before production use",
-                detail = "Backup recovery has not been tested on your phone. Also incomplete: app PIN/biometric unlock, " +
-                    "customer document/photo encryption, additional configurable loan rules, reminders, PDF receipts, " +
-                    "and independent security/financial review. Keep a verified second backup before relying on records.",
+                detail = "Backup recovery has not been tested on your phone. Still incomplete: customer document/photo " +
+                    "encryption, additional configurable loan rules, reminders, PDF receipts, and independent " +
+                    "security/financial review. Keep a verified second backup before relying on records.",
                 warning = true,
             )
         }
@@ -170,6 +231,113 @@ fun SettingsScreen() {
                 } else {
                     selectBackup.launch(arrayOf("application/octet-stream", "*/*"))
                 }
+            },
+        )
+    }
+
+    if (showPinChange) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!pinBusy) {
+                    showPinChange = false
+                    currentPin = ""
+                    newPin = ""
+                    confirmPin = ""
+                }
+            },
+            title = { Text("Change app PIN") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        currentPin,
+                        { currentPin = it.filter(Char::isDigit).take(6) },
+                        label = { Text("Current PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        newPin,
+                        { newPin = it.filter(Char::isDigit).take(6) },
+                        label = { Text("New six-digit PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        confirmPin,
+                        { confirmPin = it.filter(Char::isDigit).take(6) },
+                        label = { Text("Confirm new PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                    )
+                    pinError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (pinBusy) CircularProgressIndicator()
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !pinBusy,
+                    onClick = {
+                        when {
+                            currentPin.length != 6 -> pinError = "Enter your current six-digit PIN."
+                            newPin.length != 6 -> pinError = "Choose a six-digit PIN."
+                            newPin != confirmPin -> pinError = "PINs do not match."
+                            else -> {
+                                pinBusy = true
+                                pinError = null
+                                val current = currentPin.toCharArray()
+                                val replacement = newPin.toCharArray()
+                                scope.launch {
+                                    try {
+                                        val changed = withContext(Dispatchers.IO) {
+                                            if (!SecurityManager.verifyAppPin(context, current)) {
+                                                false
+                                            } else {
+                                                SecurityManager.setAppPin(
+                                                    context,
+                                                    replacement,
+                                                    SecurityManager.biometricUnlockEnabled(context),
+                                                )
+                                                true
+                                            }
+                                        }
+                                        if (changed) {
+                                            showPinChange = false
+                                            currentPin = ""
+                                            newPin = ""
+                                            confirmPin = ""
+                                            status = "App PIN changed."
+                                        } else {
+                                            pinError = "Current PIN is incorrect."
+                                        }
+                                    } catch (failure: Exception) {
+                                        pinError = failure.message ?: "App PIN could not be changed."
+                                    } finally {
+                                        current.fill('\u0000')
+                                        replacement.fill('\u0000')
+                                        pinBusy = false
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ) { Text("Update PIN") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !pinBusy,
+                    onClick = {
+                        showPinChange = false
+                        currentPin = ""
+                        newPin = ""
+                        confirmPin = ""
+                    },
+                ) { Text("Cancel") }
             },
         )
     }
