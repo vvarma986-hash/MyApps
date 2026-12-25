@@ -1,7 +1,5 @@
--- Room database version 3. This human-readable schema summary documents the attachment table
--- added by migration 2 -> 3; it does not declare foreign keys.
--- Business name, palette, and message-template preferences use application_settings key/value
--- rows; they do not add columns or require a schema migration.
+-- Room database version 6. This is a human-readable schema summary and does not declare foreign keys.
+-- App configuration uses application_settings key/value rows.
 
 CREATE TABLE customers (
     customerId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -32,7 +30,8 @@ CREATE TABLE loans (
     maturityDateEpoch INTEGER NOT NULL,
     status TEXT NOT NULL,
     remarks TEXT,
-    isArchived INTEGER NOT NULL
+    isArchived INTEGER NOT NULL,
+    principalPaise INTEGER
 );
 
 CREATE TABLE jewellery_items (
@@ -47,7 +46,15 @@ CREATE TABLE jewellery_items (
     netGoldWeight REAL NOT NULL,
     purity INTEGER NOT NULL,
     hallmark TEXT,
-    remarks TEXT
+    remarks TEXT,
+    metalType TEXT NOT NULL DEFAULT 'GOLD',
+    valuationRatePerGram TEXT,
+    valuationPercentage TEXT,
+    calculatedValuePaise INTEGER,
+    manualAdjustmentPaise INTEGER,
+    acceptedValuePaise INTEGER,
+    valuationDateEpoch INTEGER,
+    manualAdjustmentReason TEXT
 );
 
 CREATE TABLE gold_rates (
@@ -70,7 +77,8 @@ CREATE TABLE loan_transactions (
     method TEXT NOT NULL,
     receiptNumber TEXT NOT NULL,
     remarks TEXT,
-    reversalOfTransactionId INTEGER
+    reversalOfTransactionId INTEGER,
+    amountPaise INTEGER
 );
 
 CREATE TABLE audit_logs (

@@ -48,6 +48,7 @@ class LoanReminderScheduler(context: Context) {
             ExistingPeriodicWorkPolicy.REPLACE,
             request,
         )
+        scheduleRiskAlert(loanId)
     }
 
     fun cancel(loanId: Long) {
@@ -63,6 +64,19 @@ class LoanReminderScheduler(context: Context) {
             .addTag(tag(loanId))
             .build()
         workManager.enqueueUniqueWork(name(loanId, type), ExistingWorkPolicy.REPLACE, request)
+    }
+
+    private fun scheduleRiskAlert(loanId: Long) {
+        val request = PeriodicWorkRequestBuilder<LoanRiskAlertWorker>(24, TimeUnit.HOURS)
+            .setInitialDelay(1, TimeUnit.HOURS)
+            .setInputData(workDataOf(LoanReminderWorker.KEY_LOAN_ID to loanId))
+            .addTag(tag(loanId))
+            .build()
+        workManager.enqueueUniquePeriodicWork(
+            "loan-risk-alert-$loanId",
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
     }
 
     private fun reminderTime(date: LocalDate): Long =

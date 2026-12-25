@@ -1,143 +1,69 @@
 # End-to-end app user guide
 
-This guide describes the app as currently implemented. It is an offline-first prototype: records stay on the phone, and SMS/WhatsApp drafts are handed to another app for manual review and sending.
+This guide describes the current offline-first prototype. Records are stored locally in the encrypted app database. Review financial terms and test encrypted backup recovery before entering business records.
 
-## 1. Navigation
+## 1. Home and navigation
 
-Use the bottom bar to open:
+The top bar displays the business name from Settings. Open the hamburger menu to reach Home, loan registration, customers, loan cases, payments, due reminders, reports, receipts, jewellery, backup, settings, help, or about. The prominent **Register new loan** action opens the loan form.
 
-1. **Dashboard** — business overview and shortcuts.
-2. **Customers** — customer records, customer search, files, history, and messaging.
-3. **Loans** — every loan case, loan search/filters, new loans, payments, and receipts.
-4. **Reports** — date-filtered ledger summaries and exports.
-5. **Settings** — business branding, reminder templates, app security, notifications, and encrypted backups.
+Home has nine feature shortcuts and a Business Overview showing outstanding principal, unpaid interest, active loans, overdue loans, red-alert loans, loans maturing today, today's collections, and total active exposure. Cards open the corresponding shared workflow. The app currently reuses its Loans screen for payment, due, receipt, and jewellery shortcuts; these are not separate transaction or item libraries yet.
 
-The **+ New loan** shortcut on Dashboard opens Loans. The loan form lets you add a new customer without leaving that form.
+## 2. Customers
 
-## 2. Dashboard
+1. Open **Customers & loan history**.
+2. Search by customer name, mobile number, or customer ID.
+3. Use the active/archived selector to switch lists.
+4. Open **Loan history** to view the customer's cases, **Photos / files** for documents, or **Message** to prepare a consent-gated manual reminder.
 
-Dashboard displays customer and active-loan counts, principal outstanding, interest due, and active loans maturing in the next seven days. Use:
+Customers can be edited, archived, and restored without removing loan history. SMS and WhatsApp drafts open in the selected app for review and manual sending; the app does not verify delivery.
 
-- **+ New loan** to open Loans and start a loan.
-- **Customers** to open the customer list.
-- **Review loans** to open Loans for maturity follow-up.
-- **Open ledger reports** to open Reports.
+## 3. Apply, approve, and disburse a loan
 
-The business name configured in Settings appears at the top of Dashboard.
+1. Choose **Register new loan**.
+2. Select a current customer or add one inline. Enter required customer information and attach customer documents if needed.
+3. Enter principal, the monthly rate, and term in days.
+4. Add one or more pledged items. Select **Gold** or **Silver**, enter description, pieces, gross weight, stones, deductions, and purity. Net weight is calculated.
+5. Configure the relevant per-gram rate and maximum valuation percentage in Settings. Automatic valuation shows calculated and accepted value; staff may record a manual adjustment with a reason. If a rate is unavailable or automatic valuation is disabled, enter the manual accepted value.
+6. Attach an item image if needed, review the valuation, and submit the application.
+7. The app assigns a unique loan reference and stores the loan as **Pending approval**; submission does not disburse funds.
+8. Open the loan case and choose **Approve**. After approval, choose **Disburse loan**, select the disbursement method, and confirm. The loan becomes **Active** and a disbursement ledger entry is recorded.
+9. From an active case, choose **Revalue** on an item to save a new valuation snapshot using current settings. Existing manual adjustments are retained; revaluation does not automatically happen in the background.
 
-## 3. Customers page
+New loans use fixed-30-day-month simple interest: no interest accrues at zero days; the first positive accrual interval charges at least one 30-day month, and later intervals accrue proportionally on remaining principal without compounding. Older loans retain their stored calculation method. Confirm that these rules match the signed agreement.
 
-### Find a customer
+## 4. Search and filter loan cases
 
-1. Open **Customers**.
-2. Type any part of the customer's **name**, **mobile number**, or **customer ID** in the search field.
-3. The list narrows as you type. Clear the field to see all customers in the selected active/archived view.
-4. Use **Show archived customers** / **Show active customers** to switch between those lists.
+The **Loan cases** screen searches loan reference, customer name, phone, and customer ID. Status chips include draft, pending approval, approved, active, red alert, due soon, overdue, and closed. **Filters · Sort** includes inclusive registration dates, minimum/maximum principal, and sort by newest/oldest, amount, customer name, or due date. Search and filtering use the local data on this device.
 
-### Customer actions
+The **Due & reminders** shortcut opens active cases due within seven days or already overdue. The **Red alert loans** overview card opens cases whose stored accepted valuation indicates exposure at or above the configured red threshold. A missing valuation is shown as incomplete on the loan detail page; dedicated missing-valuation alert handling remains incomplete.
 
-Each active customer record offers:
+## 5. Payments, settlement, and receipts
 
-- **Edit** — update contact/address details.
-- **Loan history** — view every loan associated with that customer, newest first.
-- **Photos / files** — add or review customer images and PDF documents.
-- **Message** — open the consent and reminder-draft dialog.
-- **Archive** — hide the customer from the active list without deleting their history.
+1. Open an active loan case and select **Record payment**.
+2. Enter the total amount and method. The app allocates it to unpaid interest first, then applies any remainder to principal. Payments above the current total exposure are rejected.
+3. The ledger records the allocation as separate interest and principal entries, with paise amounts and receipt identifiers.
+4. For a correction, use **Reverse** on an eligible payment and enter a mandatory reason. The original entry remains in the ledger.
+5. To settle, choose **Settle**, review the amount, and confirm that the pledged jewellery has been released. The app records the settlement and closes the loan.
+6. Open a loan transaction's PDF receipt action to save the receipt, or open **Receipts** for searchable transactions.
+7. In **Receipts**, search by receipt number, loan, customer, phone, or method. Filter by inclusive dates, transaction type, and amount range; sort by date or amount, then save an individual PDF.
 
-Archived customers can be restored. Customer search also matches the numeric customer ID.
+## 6. Reports
 
-## 4. Create a loan
+Open **Reports**, select the date range, load the ledger, and export CSV or PDF. Reports are operational summaries, not accounting reconciliation or statutory statements.
 
-1. From Dashboard choose **+ New loan**, or open **Loans** and choose **New loan**.
-2. Select an existing customer, or choose **Add a new customer here**. Enter the required name and mobile number; the new customer is saved and selected in the same form.
-3. Use **Customer photos / documents** to attach customer images or PDFs.
-4. Enter the **principal**, annual simple-interest rate, and term in days.
-5. For each pledged item, enter category, description, piece count, gross weight, stone weight, other deductions, and purity. The form calculates net gold weight.
-6. Choose **Add item photo** to select one image for that item from the device. Each photo must be 10 MB or smaller. Use **Add another jewellery item** for more items.
-7. Review the required fields and choose **Create loan**.
+## 7. Settings
 
-The loan reference is generated automatically when the form is submitted. The app currently creates the loan as **Active** and records its disbursement immediately; there is no separate approval/pending-disbursement step in this implementation. The customer, loan, pledged items, selected item photos, initial disbursement transaction, and audit entries are stored locally.
+- **Loan interest:** set the default monthly rate for new loans.
+- **Jewellery valuation:** set separate gold/silver rates and percentages, toggle automatic valuation, and set early-warning/high-risk thresholds.
+- **Appearance:** choose System, Light, or Dark; choose Emerald, Navy, Plum, Terracotta, White, Black, or Custom. Custom palettes accept six-digit hex colors and validate text contrast against the background and card.
+- **Business identity:** change the in-app business name. The Android launcher label is unchanged.
+- **Reminder templates:** edit SMS and WhatsApp defaults with `{customerName}` and `{storeName}` placeholders.
+- **Security and data:** change the app PIN, optionally enable device biometric unlock for app access, manage notification permission, and create or restore encrypted backups.
 
-## 5. Loans page: search, filter, and sort
+No customer's fingerprint is collected or stored. Android biometrics only unlock the app.
 
-### Search all loan cases
+## 8. Data and prototype limitations
 
-1. Open **Loans**.
-2. Enter all or part of a **loan reference**, **customer name**, **customer phone number**, or **customer ID** in the search field.
-3. Matching loan cards remain in the list. Clear the search to show all matching the current filters.
+The database is local and encrypted. Schema migrations through version 6 preserve existing records and backfill paise values for principal and ledger transactions. Settings are stored as key/value entries. Device installation, notification behavior, file selection/viewing, PDF output, and backup recovery require real-device testing. The app does not provide cloud sync or automatic SMS/WhatsApp sending.
 
-The list includes active, closed, and archived loan records. It is a local search over the loan records on this device.
-
-### Filter cases
-
-Use the status chips:
-
-- **All cases** — no status restriction.
-- **Active**, **Pending**, or **Closed** — match the stored loan status.
-- **Due soon** — active loans due today through seven days from today.
-- **Overdue** — active loans whose maturity date is before today.
-
-Choose **Filters · Sort** to set:
-
-- **From date** and **To date** — inclusive loan registration dates using `YYYY-MM-DD`.
-- **Minimum loan amount** and **Maximum loan amount** — inclusive principal-amount boundaries.
-- **Sort results** — newest first, oldest first, amount high-to-low, amount low-to-high, customer A-to-Z, or due date soonest.
-
-Filters update the results as valid values are entered. **Done** is disabled while dates or amounts are invalid, the date range is reversed, or the minimum exceeds the maximum. **Reset filters** clears status, date, amount, and sort settings. **Clear** on the Loans page also clears the search text.
-
-To see one customer's cases with date/amount filters, search by that customer's name, phone, or ID and then apply the same filters. The **Loan history** action on a customer card is a quick chronological history view.
-
-## 6. Loan cards, payments, and receipts
-
-Each loan card shows its loan reference, customer name and mobile, principal, principal outstanding, unpaid interest, maturity date, and pledged items. With a 24K rate entered, it also shows estimated collateral value and exposure warnings.
-
-- Use **Photos / files** on a pledged item to open or add its attachments.
-- Use **Record payment** to enter a supported payment for an active loan.
-- Use **Settle** to close an active loan with a settlement entry.
-- Use **Reverse** on an eligible payment to create a correction entry with a required reason; the original ledger transaction is retained.
-- Use the disbursement or payment receipt action to save a PDF receipt.
-
-Payment and settlement records affect the calculated outstanding balance; verify amounts and contract terms before confirming a transaction.
-
-## 7. Reports page
-
-1. Open **Reports**.
-2. Enter **From** and **Through** dates as `YYYY-MM-DD`; the end date is included.
-3. Choose **Load date-filtered ledger**.
-4. Review the date-period totals and transaction list.
-5. Choose CSV or PDF export and select a save location.
-
-Reports are operational summaries and are not accounting reconciliation or statutory statements.
-
-## 8. Settings page
-
-### Store name and colors
-
-- Edit **Business name** and choose **Save business name**. It updates in-app branding, local reminder notification titles, and PDF receipts/reports. The Android launcher label remains the manifest label and is not changed by this setting.
-- Select one of **Emerald & gold**, **Navy & gold**, **Plum & rose**, or **Terracotta & sand** to apply that app color palette.
-
-### Reminder message templates
-
-1. Edit the **SMS reminder** and/or **WhatsApp reminder** template.
-2. Optional placeholders: `{customerName}` and `{storeName}`.
-3. Choose **Save reminder messages**.
-4. Open a customer from Customers and choose **Message**. Confirm customer consent before enabling messaging.
-5. Edit the SMS or WhatsApp draft in the dialog if needed, then choose the corresponding action to open that app.
-
-The app does not send messages automatically and cannot verify delivery or receipt. Handoff history records draft preparation only.
-
-### Security and backups
-
-- The six-digit app PIN can be changed. Optional device biometric unlock authenticates access to this app only; no customer's fingerprint is collected or stored.
-- Allow notifications if local loan-maturity notifications are wanted. These are private device notifications, not text or WhatsApp messages.
-- Create an encrypted backup and store the backup file and password separately. Test restore with dummy data before relying on backups.
-
-## 9. Data and device limitations
-
-- Customer and jewellery files are stored in the encrypted local database; item photos are selected from the device and limited to 10 MB each.
-- A selected gallery/document picker flow is used; this does not capture a fingerprint and does not provide biometric borrower identity verification.
-- Customer messaging requires consent; SMS/WhatsApp are manual app handoffs.
-- The app has no separate loan approval queue, cloud synchronization, or dynamic launcher-name setting.
-- Device installation, notification behavior, file viewing, PDF output, and backup recovery still need real-device testing.
-
-For screen layout and palette details see the [UI design reference](ui-design.md) and [SVG mockup](../loan-app-ui-mockup.svg). For security constraints see [security status](security.md).
+For layout details see the [UI design reference](ui-design.md) and [SVG mockup](../loan-app-ui-mockup.svg); for security constraints see [security status](security.md).

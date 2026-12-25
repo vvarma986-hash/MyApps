@@ -1,44 +1,39 @@
 # Tests and verification
 
-## Unit test coverage
+## JVM test coverage
 
-The JVM unit tests include five financial-calculator tests in `FinancialCalculatorTest.kt`, three PIN-hashing tests in `AppPinHasherTest.kt`, and two ledger-report summary/export tests in `LedgerReportSummaryTest.kt`. They cover simple-interest rounding and elapsed days, gold valuation by purity, payment balance effects and reversal, invalid purity input, salted PIN verification, invalid PIN format, reversal netting, and CSV escaping/period labels.
+Unit tests cover fixed-30-day and legacy actual/365 calculations, repayment-date principal changes, interest-first combined payment allocation, gold/silver valuation, PIN hashing, and ledger summary/reversal behavior.
 
-Run the suite from the repository root on Windows:
-
-```powershell
-.\gradlew.bat testDebugUnitTest
-```
-
-Run the Room migration instrumentation test with an emulator or connected device:
+Run unit tests from the repository root on Windows:
 
 ```powershell
-.\gradlew.bat connectedDebugAndroidTest
+.\gradlew.bat :app:testDebugUnitTest
 ```
 
-GitHub Actions runs `testDebugUnitTest`, assembles the debug app and compiles instrumentation tests when code is pushed to a `feature/**` branch and for pull requests targeting `main`. Successful runs publish an installable debug APK artifact for 7 days. Instrumentation tests are compiled, not automatically run on a device.
+Room migration tests cover migrations 2→3, 3→4, 4→5, and 5→6. Run them with an emulator or connected device:
 
-## Verification status in this workspace
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
 
-The following checks passed locally with Android SDK Platform 35 for the current feature implementation:
+## Latest workspace verification
 
-- `testDebugUnitTest`: 10 tests passed; no failures, errors, or skipped tests.
-- `connectedDebugAndroidTest`: the version 2-to-3 attachment migration test passed on an Android 35 emulator.
-- `:app:compileDebugKotlin`: Kotlin compilation passed.
-- `assembleDebug`: debug APK assembled successfully at `app/build/outputs/apk/debug/app-debug.apk`.
-- `assembleDebugAndroidTest`: instrumentation-test APK compiled and assembled successfully.
+The following command completed successfully with Android SDK Platform 35:
 
-The instrumentation test requires a running emulator or connected device; GitHub Actions currently compiles it but does not execute it.
+```powershell
+.\gradlew.bat :app:compileDebugKotlin :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+```
 
-## Not covered by the current automated tests
+This confirms Kotlin compilation, the JVM unit suite, and compilation of the Android instrumentation tests. The migration tests were **not executed**: no emulator or connected Android device was available. A fresh APK build for this expanded redesign has not yet been verified.
 
-- Android UI tests and physical-device smoke tests
-- SQLCipher/Room persistence and app restart behavior on a device
-- Customer, loan, payment, and settlement user workflows
-- End-to-end encrypted backup/restore on a physical device
-- Reminder delivery, notification permissions, photo/document picker behavior, and attachment backup round-trip
-- Consent, SMS/WhatsApp handoffs, report UI, PDF receipt/report output on a device
-- Loan search/filter/sort, customer-wise history, editable app settings, and inline customer/item-photo creation on a device
-- Independent financial/accounting, privacy, security, or production-readiness review
+## Not covered by automated verification
 
-Do not treat passing calculator unit tests or a successful APK build as production certification.
+- Executed migration tests on a real emulator/device
+- Android UI and physical-device smoke tests for navigation, approval/disbursement, valuation, payment allocation, and settlement
+- End-to-end encrypted backup/restore and attachment round-trip
+- Notification permission behavior, reminder delivery, and risk-alert deduplication
+- Photo/document picker behavior and PDF receipt/report rendering on devices
+- Receipt search and filter UI behavior; standalone jewellery library workflow
+- Independent financial/accounting, privacy, security, and production-readiness review
+
+Passing calculation tests or compiling a debug build is not financial, legal, privacy, or production certification.

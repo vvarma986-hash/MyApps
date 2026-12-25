@@ -37,7 +37,7 @@ import net.sqlcipher.database.SupportFactory
         AppSettingEntity::class,
         RecordAttachmentEntity::class,
     ],
-    version = 3,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -51,7 +51,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): RecordAttachmentDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 6
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_loans_loanCode ON loans(loanCode)")
@@ -84,6 +84,36 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE jewellery_items ADD COLUMN metalType TEXT NOT NULL DEFAULT 'GOLD'"
+                )
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN valuationRatePerGram TEXT")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN valuationPercentage TEXT")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN calculatedValuePaise INTEGER")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN manualAdjustmentPaise INTEGER")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN acceptedValuePaise INTEGER")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN valuationDateEpoch INTEGER")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN manualAdjustmentReason TEXT")
+            }
+        }
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE loan_transactions ADD COLUMN amountPaise INTEGER")
+                db.execSQL(
+                    "UPDATE loan_transactions SET amountPaise = CAST(ROUND(amount * 100) AS INTEGER)"
+                )
+            }
+        }
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE loans ADD COLUMN principalPaise INTEGER")
+                db.execSQL(
+                    "UPDATE loans SET principalPaise = CAST(ROUND(principalAmount * 100) AS INTEGER)"
+                )
+            }
+        }
 
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -102,7 +132,13 @@ abstract class AppDatabase : RoomDatabase() {
                         .openHelperFactory(
                             SupportFactory(SecurityManager.databasePassphrase(appContext), null, true)
                         )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                        .addMigrations(
+                            MIGRATION_1_2,
+                            MIGRATION_2_3,
+                            MIGRATION_3_4,
+                            MIGRATION_4_5,
+                            MIGRATION_5_6,
+                        )
                         .build()
                         .also { INSTANCE = it }
                 }

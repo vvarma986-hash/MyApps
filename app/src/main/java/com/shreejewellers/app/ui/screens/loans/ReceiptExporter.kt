@@ -84,7 +84,7 @@ object ReceiptExporter {
             field("Payment method", transaction.method.replace('_', ' '))
             field(
                 if (isDisbursement) "Amount disbursed" else "Amount received",
-                "INR ${String.format(Locale.ROOT, "%,.2f", transaction.amount)}",
+                "INR ${String.format(Locale.ROOT, "%,.2f", transaction.amountDecimal.toDouble())}",
             )
             canvas.drawLine(48f, y + 8f, 547f, y + 8f, goldPaint)
             canvas.drawText("Generated from $businessName Gold Loan Manager.", 48f, y + 42f, labelPaint)

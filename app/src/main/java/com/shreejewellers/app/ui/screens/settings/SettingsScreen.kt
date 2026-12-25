@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -60,13 +61,57 @@ fun SettingsScreen() {
         .collectAsState(initial = AppRepository.DEFAULT_BUSINESS_NAME)
     val savedPalette by repository.observeAppSetting(AppRepository.SETTING_COLOR_PALETTE)
         .collectAsState(initial = AppColorPalette.EMERALD.key)
+    val savedThemeMode by repository.observeAppSetting(AppRepository.SETTING_THEME_MODE)
+        .collectAsState(initial = "SYSTEM")
+    val savedCustomPrimary by repository.observeAppSetting(AppRepository.SETTING_CUSTOM_PRIMARY)
+        .collectAsState(initial = "#145C45")
+    val savedCustomSecondary by repository.observeAppSetting(AppRepository.SETTING_CUSTOM_SECONDARY)
+        .collectAsState(initial = "#D7AD55")
+    val savedCustomAccent by repository.observeAppSetting(AppRepository.SETTING_CUSTOM_ACCENT)
+        .collectAsState(initial = "#F2DFAF")
+    val savedCustomBackground by repository.observeAppSetting(AppRepository.SETTING_CUSTOM_BACKGROUND)
+        .collectAsState(initial = "#F3F6F3")
+    val savedCustomCard by repository.observeAppSetting(AppRepository.SETTING_CUSTOM_CARD)
+        .collectAsState(initial = "#FFFFFF")
+    val savedCustomText by repository.observeAppSetting(AppRepository.SETTING_CUSTOM_TEXT)
+        .collectAsState(initial = "#17231F")
     val savedSmsTemplate by repository.observeAppSetting(AppRepository.SETTING_SMS_TEMPLATE)
         .collectAsState(initial = AppRepository.DEFAULT_SMS_TEMPLATE)
     val savedWhatsAppTemplate by repository.observeAppSetting(AppRepository.SETTING_WHATSAPP_TEMPLATE)
         .collectAsState(initial = AppRepository.DEFAULT_WHATSAPP_TEMPLATE)
+    val savedMonthlyInterestRate by repository.observeAppSetting(AppRepository.SETTING_DEFAULT_MONTHLY_RATE)
+        .collectAsState(initial = AppRepository.DEFAULT_MONTHLY_INTEREST_RATE)
+    val savedGoldRate by repository.observeAppSetting(AppRepository.SETTING_GOLD_RATE_PER_GRAM)
+        .collectAsState(initial = "0")
+    val savedSilverRate by repository.observeAppSetting(AppRepository.SETTING_SILVER_RATE_PER_GRAM)
+        .collectAsState(initial = "0")
+    val savedGoldPercent by repository.observeAppSetting(AppRepository.SETTING_GOLD_VALUATION_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_GOLD_VALUATION_PERCENT)
+    val savedSilverPercent by repository.observeAppSetting(AppRepository.SETTING_SILVER_VALUATION_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
+    val savedAutomaticValuation by repository.observeAppSetting(AppRepository.SETTING_AUTOMATIC_VALUATION)
+        .collectAsState(initial = "true")
+    val savedRedAlertPercent by repository.observeAppSetting(AppRepository.SETTING_RED_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_RED_ALERT_PERCENT)
+    val savedYellowAlertPercent by repository.observeAppSetting(AppRepository.SETTING_YELLOW_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_YELLOW_ALERT_PERCENT)
     var businessName by remember { mutableStateOf(AppRepository.DEFAULT_BUSINESS_NAME) }
     var smsTemplate by remember { mutableStateOf(AppRepository.DEFAULT_SMS_TEMPLATE) }
     var whatsAppTemplate by remember { mutableStateOf(AppRepository.DEFAULT_WHATSAPP_TEMPLATE) }
+    var monthlyInterestRate by remember { mutableStateOf(AppRepository.DEFAULT_MONTHLY_INTEREST_RATE) }
+    var customPrimary by remember { mutableStateOf("#145C45") }
+    var customSecondary by remember { mutableStateOf("#D7AD55") }
+    var customAccent by remember { mutableStateOf("#F2DFAF") }
+    var customBackground by remember { mutableStateOf("#F3F6F3") }
+    var customCard by remember { mutableStateOf("#FFFFFF") }
+    var customText by remember { mutableStateOf("#17231F") }
+    var goldRate by remember { mutableStateOf("0") }
+    var silverRate by remember { mutableStateOf("0") }
+    var goldValuationPercent by remember { mutableStateOf(AppRepository.DEFAULT_GOLD_VALUATION_PERCENT) }
+    var silverValuationPercent by remember { mutableStateOf(AppRepository.DEFAULT_SILVER_VALUATION_PERCENT) }
+    var automaticValuation by remember { mutableStateOf(true) }
+    var redAlertPercent by remember { mutableStateOf(AppRepository.DEFAULT_RED_ALERT_PERCENT) }
+    var yellowAlertPercent by remember { mutableStateOf(AppRepository.DEFAULT_YELLOW_ALERT_PERCENT) }
     LaunchedEffect(savedBusinessName) {
         businessName = savedBusinessName ?: AppRepository.DEFAULT_BUSINESS_NAME
     }
@@ -75,6 +120,32 @@ fun SettingsScreen() {
     }
     LaunchedEffect(savedWhatsAppTemplate) {
         whatsAppTemplate = savedWhatsAppTemplate ?: AppRepository.DEFAULT_WHATSAPP_TEMPLATE
+    }
+    LaunchedEffect(savedMonthlyInterestRate) {
+        monthlyInterestRate = savedMonthlyInterestRate ?: AppRepository.DEFAULT_MONTHLY_INTEREST_RATE
+    }
+    LaunchedEffect(savedCustomPrimary) { customPrimary = savedCustomPrimary ?: "#145C45" }
+    LaunchedEffect(savedCustomSecondary) { customSecondary = savedCustomSecondary ?: "#D7AD55" }
+    LaunchedEffect(savedCustomAccent) { customAccent = savedCustomAccent ?: "#F2DFAF" }
+    LaunchedEffect(savedCustomBackground) { customBackground = savedCustomBackground ?: "#F3F6F3" }
+    LaunchedEffect(savedCustomCard) { customCard = savedCustomCard ?: "#FFFFFF" }
+    LaunchedEffect(savedCustomText) { customText = savedCustomText ?: "#17231F" }
+    LaunchedEffect(savedGoldRate) { goldRate = savedGoldRate ?: "0" }
+    LaunchedEffect(savedSilverRate) { silverRate = savedSilverRate ?: "0" }
+    LaunchedEffect(savedGoldPercent) {
+        goldValuationPercent = savedGoldPercent ?: AppRepository.DEFAULT_GOLD_VALUATION_PERCENT
+    }
+    LaunchedEffect(savedSilverPercent) {
+        silverValuationPercent = savedSilverPercent ?: AppRepository.DEFAULT_SILVER_VALUATION_PERCENT
+    }
+    LaunchedEffect(savedAutomaticValuation) {
+        automaticValuation = savedAutomaticValuation != "false"
+    }
+    LaunchedEffect(savedRedAlertPercent) {
+        redAlertPercent = savedRedAlertPercent ?: AppRepository.DEFAULT_RED_ALERT_PERCENT
+    }
+    LaunchedEffect(savedYellowAlertPercent) {
+        yellowAlertPercent = savedYellowAlertPercent ?: AppRepository.DEFAULT_YELLOW_ALERT_PERCENT
     }
     var showBackupPasswordDialog by remember { mutableStateOf(false) }
     var showRestoreConfirmation by remember { mutableStateOf(false) }
@@ -151,6 +222,143 @@ fun SettingsScreen() {
         item { Text("Settings & data protection", style = MaterialTheme.typography.headlineMedium) }
         item {
             SettingCard(
+                title = "Default loan interest",
+                detail = "New loans use fixed 30-day-month simple interest. Existing loans keep their stored calculation method and rate.",
+            )
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = monthlyInterestRate,
+                    onValueChange = { monthlyInterestRate = it.filter { char -> char.isDigit() || char == '.' } },
+                    label = { Text("Default monthly rate (%)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                )
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            error = null
+                            status = null
+                            try {
+                                repository.saveAppSetting(
+                                    AppRepository.SETTING_DEFAULT_MONTHLY_RATE,
+                                    monthlyInterestRate,
+                                )
+                                status = "Default monthly interest rate saved."
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "Default monthly interest rate could not be saved."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Save default interest rate") }
+            }
+        }
+        item {
+                SettingCard(
+                    title = "Jewellery valuation",
+                    detail = "Gold and silver use separate rates and valuation percentages. A zero rate means valuation is not configured.",
+                )
+        }
+        item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = goldRate,
+                        onValueChange = { goldRate = it.filter { char -> char.isDigit() || char == '.' } },
+                        label = { Text("24K gold rate per gram (₹)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = silverRate,
+                        onValueChange = { silverRate = it.filter { char -> char.isDigit() || char == '.' } },
+                        label = { Text("Silver rate per gram (₹)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = goldValuationPercent,
+                        onValueChange = { goldValuationPercent = it.filter { char -> char.isDigit() || char == '.' } },
+                        label = { Text("Maximum gold valuation (%)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = silverValuationPercent,
+                        onValueChange = { silverValuationPercent = it.filter { char -> char.isDigit() || char == '.' } },
+                        label = { Text("Maximum silver valuation (%)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = yellowAlertPercent,
+                        onValueChange = { yellowAlertPercent = it.filter { char -> char.isDigit() || char == '.' } },
+                        label = { Text("Early-warning exposure (%)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = redAlertPercent,
+                        onValueChange = { redAlertPercent = it.filter { char -> char.isDigit() || char == '.' } },
+                        label = { Text("High-risk exposure (%)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Automatic jewellery valuation", style = MaterialTheme.typography.titleSmall)
+                        Switch(
+                            checked = automaticValuation,
+                            onCheckedChange = { automaticValuation = it },
+                        )
+                    }
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                error = null
+                                status = null
+                                try {
+                                    repository.saveAppSettings(
+                                        mapOf(
+                                            AppRepository.SETTING_GOLD_RATE_PER_GRAM to goldRate,
+                                            AppRepository.SETTING_SILVER_RATE_PER_GRAM to silverRate,
+                                            AppRepository.SETTING_GOLD_VALUATION_PERCENT to goldValuationPercent,
+                                            AppRepository.SETTING_SILVER_VALUATION_PERCENT to silverValuationPercent,
+                                            AppRepository.SETTING_AUTOMATIC_VALUATION to automaticValuation.toString(),
+                                            AppRepository.SETTING_YELLOW_ALERT_PERCENT to yellowAlertPercent,
+                                            AppRepository.SETTING_RED_ALERT_PERCENT to redAlertPercent,
+                                        )
+                                    )
+                                    status = "Jewellery valuation settings saved."
+                                } catch (failure: Exception) {
+                                    error = failure.message ?: "Valuation settings could not be saved."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Save valuation settings") }
+                }
+        }
+        item {
+            SettingCard(
                 title = "Store identity",
                 detail = "Choose the name shown in the app and reminder notifications.",
             )
@@ -186,8 +394,32 @@ fun SettingsScreen() {
         item {
             SettingCard(
                 title = "App colors",
-                detail = "Choose a color combination for app screens.",
+                detail = "Choose a preset, appearance mode, or configure a custom six-color palette.",
             )
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Appearance mode", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("SYSTEM" to "System", "LIGHT" to "Light", "DARK" to "Dark").forEach { (mode, label) ->
+                        FilterChip(
+                            selected = savedThemeMode == mode,
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        repository.saveAppSetting(AppRepository.SETTING_THEME_MODE, mode)
+                                        status = "$label appearance selected."
+                                        error = null
+                                    } catch (failure: Exception) {
+                                        error = failure.message ?: "Appearance mode could not be saved."
+                                    }
+                                }
+                            },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -220,6 +452,70 @@ fun SettingsScreen() {
                             Text("${if (selected) "✓  " else ""}${palette.title}")
                         }
                     }
+                }
+            }
+        }
+        if (savedPalette == AppColorPalette.CUSTOM.key) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Custom palette (hex colors)", style = MaterialTheme.typography.titleSmall)
+                    listOf(
+                        "Primary" to customPrimary,
+                        "Secondary" to customSecondary,
+                        "Accent" to customAccent,
+                        "Background" to customBackground,
+                        "Card" to customCard,
+                        "Text" to customText,
+                    ).forEach { (label, value) ->
+                        OutlinedTextField(
+                            value = value,
+                            onValueChange = { updated ->
+                                when (label) {
+                                    "Primary" -> customPrimary = updated.take(7)
+                                    "Secondary" -> customSecondary = updated.take(7)
+                                    "Accent" -> customAccent = updated.take(7)
+                                    "Background" -> customBackground = updated.take(7)
+                                    "Card" -> customCard = updated.take(7)
+                                    "Text" -> customText = updated.take(7)
+                                }
+                            },
+                            label = { Text("$label color (#RRGGBB)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                    }
+                    Text(
+                        "Text color must remain readable on both the background and card colors.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                error = null
+                                status = null
+                                try {
+                                    repository.saveAppSettings(
+                                        mapOf(
+                                            AppRepository.SETTING_CUSTOM_PRIMARY to customPrimary,
+                                            AppRepository.SETTING_CUSTOM_SECONDARY to customSecondary,
+                                            AppRepository.SETTING_CUSTOM_ACCENT to customAccent,
+                                            AppRepository.SETTING_CUSTOM_BACKGROUND to customBackground,
+                                            AppRepository.SETTING_CUSTOM_CARD to customCard,
+                                            AppRepository.SETTING_CUSTOM_TEXT to customText,
+                                        )
+                                    )
+                                    status = "Custom colors saved."
+                                } catch (failure: Exception) {
+                                    error = failure.message ?: "Custom colors could not be saved."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Save custom colors") }
                 }
             }
         }

@@ -16,8 +16,19 @@ data class LoanBalance(
         get() = principalOutstanding.add(unpaidInterest).setScale(2, RoundingMode.HALF_UP)
 }
 
+data class PaymentAllocation(
+    val interestAmount: BigDecimal,
+    val principalAmount: BigDecimal,
+) {
+    val totalAmount: BigDecimal
+        get() = interestAmount.add(principalAmount).setScale(2, RoundingMode.HALF_UP)
+}
+
 object FinancialCalculator {
     private val cents = BigDecimal("0.01")
+    const val ACTUAL_365_SIMPLE = "DAILY_SIMPLE_ACTUAL_365"
+    const val FIXED_30_DAY_MONTH = "FIXED_30_DAY_MONTH"
+    private val daysPerMonth = BigDecimal("30")
 
     fun calculateSimpleInterest(principal: Double, annualRate: Double, days: Int): Double {
         require(principal.isFinite() && principal >= 0.0) { "Principal must be a non-negative finite amount." }
@@ -27,6 +38,23 @@ object FinancialCalculator {
             .multiply(BigDecimal.valueOf(annualRate))
             .multiply(BigDecimal.valueOf(days.toLong()))
             .divide(BigDecimal("36500"), 2, RoundingMode.HALF_UP)
+            .toDouble()
+    }
+
+    fun calculateFixed30DayInterest(principal: Double, monthlyRate: Double, elapsedDays: Int): Double {
+        require(principal.isFinite() && principal >= 0.0) {
+            "Principal must be a non-negative finite amount."
+        }
+        require(monthlyRate.isFinite() && monthlyRate >= 0.0) {
+            "Monthly rate must be a non-negative finite percentage."
+        }
+        require(elapsedDays >= 0) { "Days cannot be negative." }
+        if (elapsedDays == 0) return 0.0
+        val chargeableDays = max(30, elapsedDays)
+        return BigDecimal.valueOf(principal)
+            .multiply(BigDecimal.valueOf(monthlyRate))
+            .multiply(BigDecimal.valueOf(chargeableDays.toLong()))
+            .divide(daysPerMonth.multiply(BigDecimal("100")), 2, RoundingMode.HALF_UP)
             .toDouble()
     }
 
@@ -53,21 +81,43 @@ object FinancialCalculator {
         return max(0.0, (exposure / collateralValue) * 100.0)
     }
 
+    fun allocatePaymentInterestFirst(
+        paymentAmount: BigDecimal,
+        balance: LoanBalance,
+    ): PaymentAllocation {
+        val amount = paymentAmount.setScale(2, RoundingMode.HALF_UP)
+        require(amount.signum() > 0) { "Payment must be at least ₹0.01." }
+        require(amount <= balance.totalExposure) {
+            "Payment exceeds the total amount due of ₹${balance.totalExposure}."
+        }
+        val interest = amount.min(balance.unpaidInterest).setScale(2, RoundingMode.HALF_UP)
+        val principal = amount.subtract(interest).setScale(2, RoundingMode.HALF_UP)
+        return PaymentAllocation(interestAmount = interest, principalAmount = principal)
+    }
+
     fun calculateLoanBalance(
         originalPrincipal: Double,
         annualRatePercent: Double,
         disbursementDateEpochMillis: Long,
         asOfEpochMillis: Long,
         transactions: List<LoanTransactionEntity>,
+        calculationMethod: String = ACTUAL_365_SIMPLE,
+        originalPrincipalPaise: Long? = null,
     ): LoanBalance {
         require(originalPrincipal.isFinite() && originalPrincipal > 0.0)
+        require(originalPrincipalPaise == null || originalPrincipalPaise > 0L)
         require(annualRatePercent.isFinite() && annualRatePercent >= 0.0)
+        require(calculationMethod == ACTUAL_365_SIMPLE || calculationMethod == FIXED_30_DAY_MONTH) {
+            "Unsupported loan interest method."
+        }
         require(asOfEpochMillis >= disbursementDateEpochMillis)
 
-        var principal = BigDecimal.valueOf(originalPrincipal).setScale(2, RoundingMode.HALF_UP)
+        var principal = originalPrincipalPaise?.let { BigDecimal.valueOf(it, 2) }
+            ?: BigDecimal.valueOf(originalPrincipal).setScale(2, RoundingMode.HALF_UP)
         var interest = BigDecimal.ZERO.setScale(2)
         var cursor = utcDate(disbursementDateEpochMillis)
         val endDate = utcDate(asOfEpochMillis)
+        var firstAccrualSegment = true
         val byId = transactions.associateBy { it.transactionId }
         val ordered = transactions
             .asSequence()
@@ -82,10 +132,20 @@ object FinancialCalculator {
             val eventDate = utcDate(transaction.paymentDateEpoch)
             if (eventDate > endDate) break
             if (eventDate < cursor) continue
-            interest = accrue(principal, interest, annualRatePercent, cursor, eventDate)
+            val days = java.time.temporal.ChronoUnit.DAYS.between(cursor, eventDate)
+            interest = accrue(
+                principal,
+                interest,
+                annualRatePercent,
+                cursor,
+                eventDate,
+                calculationMethod,
+                firstAccrualSegment,
+            )
+            if (days > 0) firstAccrualSegment = false
             cursor = eventDate
 
-            val amount = BigDecimal.valueOf(transaction.amount).setScale(2, RoundingMode.HALF_UP)
+            val amount = transaction.amountDecimal
             val effectiveType = if (transaction.type == "REVERSAL") {
                 checkNotNull(byId[transaction.reversalOfTransactionId]?.type) {
                     "A ledger reversal references a missing transaction."
@@ -100,23 +160,42 @@ object FinancialCalculator {
             }
         }
 
-        interest = accrue(principal, interest, annualRatePercent, cursor, endDate)
+        interest = accrue(
+            principal,
+            interest,
+            annualRatePercent,
+            cursor,
+            endDate,
+            calculationMethod,
+            firstAccrualSegment,
+        )
         return LoanBalance(principal, interest)
     }
 
     private fun accrue(
         principal: BigDecimal,
         accrued: BigDecimal,
-        annualRatePercent: Double,
+        ratePercent: Double,
         from: LocalDate,
         to: LocalDate,
+        calculationMethod: String,
+        firstAccrualSegment: Boolean,
     ): BigDecimal {
         val days = java.time.temporal.ChronoUnit.DAYS.between(from, to)
-        if (days <= 0 || principal.signum() == 0 || annualRatePercent == 0.0) return accrued
-        val interval = principal
-            .multiply(BigDecimal.valueOf(annualRatePercent))
-            .multiply(BigDecimal.valueOf(days))
-            .divide(BigDecimal("36500"), 2, RoundingMode.HALF_UP)
+        if (days <= 0 || principal.signum() == 0 || ratePercent == 0.0) return accrued
+        val interval = when (calculationMethod) {
+            FIXED_30_DAY_MONTH -> {
+                val chargeableDays = if (firstAccrualSegment) max(30L, days) else days
+                principal
+                    .multiply(BigDecimal.valueOf(ratePercent))
+                    .multiply(BigDecimal.valueOf(chargeableDays))
+                    .divide(daysPerMonth.multiply(BigDecimal("100")), 2, RoundingMode.HALF_UP)
+            }
+            else -> principal
+                .multiply(BigDecimal.valueOf(ratePercent))
+                .multiply(BigDecimal.valueOf(days))
+                .divide(BigDecimal("36500"), 2, RoundingMode.HALF_UP)
+        }
         return accrued.add(interval).setScale(2, RoundingMode.HALF_UP)
     }
 

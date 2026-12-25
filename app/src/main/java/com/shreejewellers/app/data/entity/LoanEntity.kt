@@ -3,6 +3,8 @@ package com.shreejewellers.app.data.entity
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 @Entity(
     tableName = "loans",
@@ -28,4 +30,9 @@ data class LoanEntity(
     val status: String,
     val remarks: String? = null,
     val isArchived: Boolean = false,
-)
+    val principalPaise: Long? = null,
+) {
+    val principalDecimal: BigDecimal
+        get() = principalPaise?.let { BigDecimal.valueOf(it, 2) }
+            ?: BigDecimal.valueOf(principalAmount).setScale(2, RoundingMode.HALF_UP)
+}

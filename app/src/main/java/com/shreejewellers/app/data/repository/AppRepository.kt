@@ -6,6 +6,7 @@ import com.shreejewellers.app.data.AppDatabase
 import com.shreejewellers.app.data.dao.LoanListRow
 import com.shreejewellers.app.data.dao.LedgerReportRow
 import com.shreejewellers.app.data.dao.RecordAttachmentListRow
+import com.shreejewellers.app.data.dao.ReceiptListRow
 import com.shreejewellers.app.data.entity.RecordAttachmentEntity
 import com.shreejewellers.app.data.entity.CustomerEntity
 import com.shreejewellers.app.data.entity.GoldRateEntity
@@ -22,11 +23,17 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlin.math.pow
 
 data class LoanItemAttachmentDraft(
     val displayName: String,
     val mimeType: String,
     val content: ByteArray,
+)
+
+data class RiskAlertChange(
+    val severity: String,
+    val changed: Boolean,
 )
 
 class AppRepository(context: Context) {
@@ -56,26 +63,114 @@ class AppRepository(context: Context) {
     suspend fun getAppSetting(key: String): String? =
         withContext(Dispatchers.IO) { db.settingsDao().readValue(key) }
 
-    suspend fun saveAppSetting(key: String, value: String): Unit = withContext(Dispatchers.IO) {
+    suspend fun saveAppSetting(key: String, value: String): Unit =
+        saveAppSettings(mapOf(key to value))
+
+    suspend fun saveAppSettings(values: Map<String, String>): Unit = withContext(Dispatchers.IO) {
+        require(values.isNotEmpty()) { "Choose at least one setting to save." }
+        val normalized = values.mapValues { (key, value) -> normalizeAppSetting(key, value) }
+        val customColorKeys = listOf(
+            SETTING_CUSTOM_PRIMARY,
+            SETTING_CUSTOM_BACKGROUND,
+            SETTING_CUSTOM_CARD,
+            SETTING_CUSTOM_TEXT,
+        )
+        if (customColorKeys.all(normalized::containsKey)) {
+            val text = normalized.getValue(SETTING_CUSTOM_TEXT)
+            require(
+                contrastRatio(text, normalized.getValue(SETTING_CUSTOM_BACKGROUND)) >= 4.5 &&
+                    contrastRatio(text, normalized.getValue(SETTING_CUSTOM_CARD)) >= 4.5
+            ) {
+                "Choose a text color with at least 4.5:1 contrast on the background and card."
+            }
+        }
+        val yellowThreshold = normalized[SETTING_YELLOW_ALERT_PERCENT]?.toBigDecimalOrNull()
+        val redThreshold = normalized[SETTING_RED_ALERT_PERCENT]?.toBigDecimalOrNull()
+        if (yellowThreshold != null && redThreshold != null) {
+            require(yellowThreshold <= redThreshold) {
+                "The early-warning threshold must not exceed the high-risk threshold."
+            }
+        }
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            normalized.forEach { (key, value) ->
+                db.settingsDao().upsert(
+                    AppSettingEntity(key = key, value = value, updatedAtEpoch = now)
+                )
+            }
+        }
+    }
+
+    private fun normalizeAppSetting(key: String, value: String): String {
         require(key in APP_SETTING_KEYS) { "Unsupported application setting." }
-        val normalized = when (key) {
+        return when (key) {
             SETTING_BUSINESS_NAME -> value.trim().take(80).ifBlank {
                 throw IllegalArgumentException("Business name cannot be empty.")
             }
             SETTING_COLOR_PALETTE -> value.takeIf { it in COLOR_PALETTES }
                 ?: throw IllegalArgumentException("Choose a supported color palette.")
+            SETTING_THEME_MODE -> value.takeIf { it in THEME_MODES }
+                ?: throw IllegalArgumentException("Choose system, light, or dark appearance.")
+            SETTING_CUSTOM_PRIMARY, SETTING_CUSTOM_SECONDARY, SETTING_CUSTOM_ACCENT,
+            SETTING_CUSTOM_BACKGROUND, SETTING_CUSTOM_CARD, SETTING_CUSTOM_TEXT ->
+                value.takeIf { CUSTOM_COLOR_PATTERN.matches(it) }
+                    ?.uppercase()
+                    ?: throw IllegalArgumentException("Enter a six-digit hex color such as #145C45.")
             SETTING_SMS_TEMPLATE, SETTING_WHATSAPP_TEMPLATE -> value.trim().take(1000).ifBlank {
                 throw IllegalArgumentException("Reminder message cannot be empty.")
             }
+            SETTING_DEFAULT_MONTHLY_RATE -> {
+                val rate = value.toBigDecimalOrNull()
+                    ?: throw IllegalArgumentException("Enter a valid default monthly rate.")
+                require(rate >= java.math.BigDecimal.ZERO && rate <= java.math.BigDecimal("100")) {
+                    "Default monthly rate must be between 0 and 100 percent."
+                }
+                rate.stripTrailingZeros().toPlainString()
+            }
+            SETTING_GOLD_RATE_PER_GRAM, SETTING_SILVER_RATE_PER_GRAM -> {
+                val rate = value.toBigDecimalOrNull()
+                    ?: throw IllegalArgumentException("Enter a valid jewellery rate.")
+                require(rate >= java.math.BigDecimal.ZERO && rate <= java.math.BigDecimal("1000000000")) {
+                    "Jewellery rate must be between zero and one billion rupees per gram."
+                }
+                rate.stripTrailingZeros().toPlainString()
+            }
+            SETTING_GOLD_VALUATION_PERCENT, SETTING_SILVER_VALUATION_PERCENT -> {
+                val percent = value.toBigDecimalOrNull()
+                    ?: throw IllegalArgumentException("Enter a valid percentage.")
+                require(percent >= java.math.BigDecimal.ZERO && percent <= java.math.BigDecimal("100")) {
+                    "Valuation percentage must be between 0 and 100."
+                }
+                percent.stripTrailingZeros().toPlainString()
+            }
+            SETTING_RED_ALERT_PERCENT, SETTING_YELLOW_ALERT_PERCENT -> {
+                val percent = value.toBigDecimalOrNull()
+                    ?: throw IllegalArgumentException("Enter a valid percentage.")
+                require(percent >= java.math.BigDecimal.ZERO && percent <= java.math.BigDecimal("1000")) {
+                    "Alert percentage must be between 0 and 1000."
+                }
+                percent.stripTrailingZeros().toPlainString()
+            }
+            SETTING_AUTOMATIC_VALUATION -> value.takeIf { it == "true" || it == "false" }
+                ?: throw IllegalArgumentException("Choose whether automatic valuation is enabled.")
             else -> throw IllegalArgumentException("Unsupported application setting.")
         }
-        db.settingsDao().upsert(
-            AppSettingEntity(
-                key = key,
-                value = normalized,
-                updatedAtEpoch = System.currentTimeMillis(),
-            )
-        )
+    }
+
+    private fun contrastRatio(first: String, second: String): Double {
+        fun luminance(hex: String): Double {
+            val channels = (1..5 step 2).map { start ->
+                hex.substring(start, start + 2).toInt(16) / 255.0
+            }.map { channel ->
+                if (channel <= 0.04045) channel / 12.92
+                else ((channel + 0.055) / 1.055).pow(2.4)
+            }
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+        }
+        val firstLuminance = luminance(first)
+        val secondLuminance = luminance(second)
+        return (maxOf(firstLuminance, secondLuminance) + 0.05) /
+            (minOf(firstLuminance, secondLuminance) + 0.05)
     }
 
     suspend fun getLoan(loanId: Long): LoanEntity? =
@@ -142,6 +237,9 @@ class AppRepository(context: Context) {
     fun observeTransactions(loanId: Long): Flow<List<LoanTransactionEntity>> =
         db.transactionDao().observeForLoan(loanId)
 
+    fun observeReceiptRows(): Flow<List<ReceiptListRow>> =
+        db.transactionDao().observeReceipts()
+
     suspend fun getLedgerReportRows(startInclusive: Long, endExclusive: Long): List<LedgerReportRow> =
         withContext(Dispatchers.IO) {
             require(endExclusive > startInclusive) { "Report end date must be after its start date." }
@@ -151,11 +249,58 @@ class AppRepository(context: Context) {
     fun observeJewelleryItems(loanId: Long): Flow<List<JewelleryItemEntity>> =
         db.jewelleryItemDao().observeForLoan(loanId)
 
+    suspend fun getJewelleryItems(loanId: Long): List<JewelleryItemEntity> =
+        withContext(Dispatchers.IO) { db.jewelleryItemDao().getForLoan(loanId) }
+
+    suspend fun revalueJewelleryItem(
+        itemId: Long,
+        ratePerGram: java.math.BigDecimal,
+        maximumValuationPercent: java.math.BigDecimal,
+    ): Unit = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val item = checkNotNull(db.jewelleryItemDao().findById(itemId)) {
+                "Jewellery item not found."
+            }
+            val adjustment = item.manualAdjustmentPaise?.let { java.math.BigDecimal.valueOf(it, 2) }
+                ?: java.math.BigDecimal.ZERO
+            val valuation = com.shreejewellers.app.util.JewelleryValuationCalculator.calculate(
+                metalType = item.metalType,
+                netWeightGrams = java.math.BigDecimal.valueOf(item.netGoldWeight),
+                purity = item.purity,
+                ratePerGram = ratePerGram,
+                maximumValuationPercent = maximumValuationPercent,
+                manualAdjustment = adjustment,
+            )
+            val now = System.currentTimeMillis()
+            db.jewelleryItemDao().update(
+                item.copy(
+                    valuationRatePerGram = ratePerGram.stripTrailingZeros().toPlainString(),
+                    valuationPercentage = maximumValuationPercent.stripTrailingZeros().toPlainString(),
+                    calculatedValuePaise = valuation.calculatedValuePaise,
+                    manualAdjustmentPaise = valuation.manualAdjustmentPaise,
+                    acceptedValuePaise = valuation.acceptedValuePaise,
+                    valuationDateEpoch = now,
+                )
+            )
+            db.auditLogDao().insert(
+                AuditLogEntity(
+                    entityType = "JEWELLERY_ITEM",
+                    entityId = itemId,
+                    action = "REVALUED",
+                    message = "Revalued ${item.metalType.lowercase()} item ${item.description}; accepted amount ₹${valuation.acceptedValue}.",
+                    createdAtEpoch = now,
+                )
+            )
+        }
+    }
+
     fun observeCustomerCount(): Flow<Int> = db.customerDao().observeActiveCount()
 
     fun observeLoanCount(): Flow<Int> = db.loanDao().observeActiveCount()
 
     fun observeTransactionCount(): Flow<Int> = db.transactionDao().observeCount()
+
+    fun observeJewelleryItemCount(): Flow<Int> = db.jewelleryItemDao().observeCount()
 
     fun observeGoldRates(): Flow<List<GoldRateEntity>> = db.goldRateDao().observeAll()
 
@@ -318,31 +463,45 @@ class AppRepository(context: Context) {
         require(loan.disbursementDateEpoch <= loan.maturityDateEpoch) {
             "Maturity date must not precede the disbursement date."
         }
+        require(loan.status in setOf("DRAFT", "PENDING_APPROVAL", "APPROVED", "ACTIVE")) {
+            "Choose a valid loan workflow status."
+        }
+        val principalDecimal = java.math.BigDecimal.valueOf(loan.principalAmount)
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+        require(principalDecimal.signum() > 0) { "Principal must be at least ₹0.01." }
 
         db.withTransaction {
             val customer = checkNotNull(db.customerDao().findById(loan.customerId)) {
                 "Select an existing customer."
             }
             check(!customer.archived) { "Restore this customer before creating a loan." }
-            val loanId = db.loanDao().insert(loan)
-            db.transactionDao().insert(
-                LoanTransactionEntity(
-                    customerId = loan.customerId,
-                    loanId = loanId,
-                    paymentDateEpoch = loan.disbursementDateEpoch,
-                    amount = loan.principalAmount,
-                    type = "DISBURSEMENT",
-                    method = "OTHER",
-                    receiptNumber = "DIS-${loan.loanCode}",
-                    remarks = "Original loan disbursement",
+            val loanId = db.loanDao().insert(
+                loan.copy(
+                    principalAmount = principalDecimal.toDouble(),
+                    principalPaise = toPaise(principalDecimal),
                 )
             )
+            if (loan.status == "ACTIVE") {
+                db.transactionDao().insert(
+                    LoanTransactionEntity(
+                        customerId = loan.customerId,
+                        loanId = loanId,
+                        paymentDateEpoch = loan.disbursementDateEpoch,
+                        amount = principalDecimal.toDouble(),
+                        amountPaise = toPaise(principalDecimal),
+                        type = "DISBURSEMENT",
+                        method = "OTHER",
+                        receiptNumber = "DIS-${loan.loanCode}",
+                        remarks = "Original loan disbursement",
+                    )
+                )
+            }
             db.auditLogDao().insert(
                 com.shreejewellers.app.data.entity.AuditLogEntity(
                     entityType = "LOAN",
                     entityId = loanId,
-                    action = "CREATED",
-                    message = "Loan ${loan.loanCode} created for customer ${loan.customerId}.",
+                    action = loan.status,
+                    message = "Loan ${loan.loanCode} created for customer ${loan.customerId} with status ${loan.status}.",
                     createdAtEpoch = System.currentTimeMillis(),
                 )
             )
@@ -377,9 +536,24 @@ class AppRepository(context: Context) {
                 require(jewelleryItem.netGoldWeight.isFinite() && jewelleryItem.netGoldWeight > 0.0) {
                     "Net gold weight must be greater than zero."
                 }
-                require(jewelleryItem.purity in 1..24) { "Purity must be between 1K and 24K." }
+                require(
+                    if (jewelleryItem.metalType == "GOLD") {
+                        jewelleryItem.purity in 1..24
+                    } else {
+                        jewelleryItem.metalType == "SILVER" && jewelleryItem.purity in 1..1000
+                    }
+                ) { "Purity must be valid for the selected metal." }
             }
             require(jewelleryItems.isNotEmpty()) { "Add at least one jewellery item." }
+            require(loan.status in setOf("DRAFT", "PENDING_APPROVAL", "APPROVED", "ACTIVE")) {
+                "Choose a valid loan workflow status."
+            }
+            val principalDecimal = java.math.BigDecimal.valueOf(loan.principalAmount)
+                .setScale(2, java.math.RoundingMode.HALF_UP)
+            require(principalDecimal.signum() > 0) { "Principal must be at least ₹0.01." }
+            require(loan.disbursementDateEpoch <= loan.maturityDateEpoch) {
+                "Maturity date must not precede the disbursement date."
+            }
             require(itemAttachments.isEmpty() || itemAttachments.size == jewelleryItems.size) {
                 "Each item photo must match an item in this loan."
             }
@@ -399,7 +573,12 @@ class AppRepository(context: Context) {
                     "Select an existing customer."
                 }
                 check(!customer.archived) { "Restore this customer before creating a loan." }
-                val loanId = db.loanDao().insert(loan)
+                val loanId = db.loanDao().insert(
+                    loan.copy(
+                        principalAmount = principalDecimal.toDouble(),
+                        principalPaise = toPaise(principalDecimal),
+                    )
+                )
                 jewelleryItems.forEachIndexed { index, jewelleryItem ->
                     val itemId = db.jewelleryItemDao().insert(jewelleryItem.copy(loanId = loanId))
                     itemAttachments.getOrNull(index).orEmpty().forEach { attachment ->
@@ -426,30 +605,88 @@ class AppRepository(context: Context) {
                         )
                     }
                 }
-                db.transactionDao().insert(
-                    LoanTransactionEntity(
-                        customerId = loan.customerId,
-                        loanId = loanId,
-                        paymentDateEpoch = loan.disbursementDateEpoch,
-                        amount = loan.principalAmount,
-                        type = "DISBURSEMENT",
-                        method = "OTHER",
-                        receiptNumber = "DIS-${loan.loanCode}",
-                        remarks = "Original loan disbursement",
+                if (loan.status == "ACTIVE") {
+                    db.transactionDao().insert(
+                        LoanTransactionEntity(
+                            customerId = loan.customerId,
+                            loanId = loanId,
+                            paymentDateEpoch = loan.disbursementDateEpoch,
+                            amount = principalDecimal.toDouble(),
+                            amountPaise = toPaise(principalDecimal),
+                            type = "DISBURSEMENT",
+                            method = "OTHER",
+                            receiptNumber = "DIS-${loan.loanCode}",
+                            remarks = "Original loan disbursement",
+                        )
                     )
-                )
+                }
                 db.auditLogDao().insert(
                     com.shreejewellers.app.data.entity.AuditLogEntity(
                         entityType = "LOAN",
                         entityId = loanId,
-                        action = "CREATED",
-                        message = "Loan ${loan.loanCode} created for customer ${loan.customerId}.",
+                        action = loan.status,
+                        message = "Loan ${loan.loanCode} created for customer ${loan.customerId} with status ${loan.status}.",
                         createdAtEpoch = System.currentTimeMillis(),
                     )
                 )
                 loanId
             }
         }
+
+    suspend fun approveLoan(loanId: Long): Unit = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
+            check(db.loanDao().approvePendingLoan(loanId) == 1) {
+                "Only a pending, non-archived loan can be approved."
+            }
+            db.auditLogDao().insert(
+                AuditLogEntity(
+                    entityType = "LOAN",
+                    entityId = loanId,
+                    action = "APPROVED",
+                    message = "Loan ${loan.loanCode} approved for disbursement.",
+                    createdAtEpoch = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    suspend fun disburseLoan(loanId: Long, method: String): Unit = withContext(Dispatchers.IO) {
+        require(method in setOf("CASH", "UPI", "BANK_TRANSFER", "OTHER")) {
+            "Choose a supported disbursement method."
+        }
+        db.withTransaction {
+            val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
+            val now = System.currentTimeMillis()
+            val maturity = LocalDate.now(ZoneOffset.UTC).plusDays(loan.durationDays.toLong())
+                .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            check(db.loanDao().markDisbursed(loanId, now, maturity) == 1) {
+                "Only an approved, non-archived loan can be disbursed."
+            }
+            db.transactionDao().insert(
+                LoanTransactionEntity(
+                    customerId = loan.customerId,
+                    loanId = loanId,
+                    paymentDateEpoch = now,
+                    amount = loan.principalDecimal.toDouble(),
+                    amountPaise = toPaise(loan.principalDecimal),
+                    type = "DISBURSEMENT",
+                    method = method,
+                    receiptNumber = "DIS-${loan.loanCode}",
+                    remarks = "Confirmed loan disbursement",
+                )
+            )
+            db.auditLogDao().insert(
+                AuditLogEntity(
+                    entityType = "LOAN",
+                    entityId = loanId,
+                    action = "DISBURSED",
+                    message = "Loan ${loan.loanCode} disbursed by $method.",
+                    createdAtEpoch = now,
+                )
+            )
+        }
+    }
 
     suspend fun recordPayment(
         loanId: Long,
@@ -486,6 +723,7 @@ class AppRepository(context: Context) {
                     customerId = loan.customerId,
                     paymentDateEpoch = timestamp,
                     amount = roundedAmount.toDouble(),
+                    amountPaise = toPaise(roundedAmount),
                     type = type,
                     method = method,
                     receiptNumber = receipt,
@@ -505,6 +743,81 @@ class AppRepository(context: Context) {
         }
     }
 
+    suspend fun recordAllocatedPayment(
+        loanId: Long,
+        amount: java.math.BigDecimal,
+        method: String,
+        remarks: String?,
+    ): List<Long> = withContext(Dispatchers.IO) {
+        require(method in setOf("CASH", "UPI", "BANK_TRANSFER", "OTHER")) {
+            "Choose a supported payment method."
+        }
+        val roundedAmount = amount.setScale(2, java.math.RoundingMode.HALF_UP)
+        require(roundedAmount.signum() > 0) { "Payment must be at least ₹0.01." }
+        db.withTransaction {
+            val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
+            check(loan.status == "ACTIVE" && !loan.isArchived) {
+                "Payments can only be recorded on active loans."
+            }
+            val balance = balanceFor(
+                loan,
+                db.transactionDao().getForLoan(loanId),
+                System.currentTimeMillis(),
+            )
+            val allocation = FinancialCalculator.allocatePaymentInterestFirst(roundedAmount, balance)
+            val timestamp = System.currentTimeMillis()
+            val receipt = "SJ-${loan.loanCode}-$timestamp"
+            val transactionIds = buildList {
+                if (allocation.interestAmount.signum() > 0) {
+                    add(
+                        db.transactionDao().insert(
+                            LoanTransactionEntity(
+                                loanId = loanId,
+                                customerId = loan.customerId,
+                                paymentDateEpoch = timestamp,
+                                amount = allocation.interestAmount.toDouble(),
+                                amountPaise = toPaise(allocation.interestAmount),
+                                type = "INTEREST_PAYMENT",
+                                method = method,
+                                receiptNumber = "$receipt-I",
+                                remarks = remarks?.trim()?.takeIf(String::isNotEmpty),
+                            )
+                        )
+                    )
+                }
+                if (allocation.principalAmount.signum() > 0) {
+                    add(
+                        db.transactionDao().insert(
+                            LoanTransactionEntity(
+                                loanId = loanId,
+                                customerId = loan.customerId,
+                                paymentDateEpoch = timestamp,
+                                amount = allocation.principalAmount.toDouble(),
+                                amountPaise = toPaise(allocation.principalAmount),
+                                type = "PRINCIPAL_PAYMENT",
+                                method = method,
+                                receiptNumber = "$receipt-P",
+                                remarks = remarks?.trim()?.takeIf(String::isNotEmpty),
+                            )
+                        )
+                    )
+                }
+            }
+            db.auditLogDao().insert(
+                AuditLogEntity(
+                    entityType = "LOAN_TRANSACTION",
+                    entityId = transactionIds.first(),
+                    action = "PAYMENT_RECEIVED",
+                    message = "Combined payment ₹$roundedAmount received for ${loan.loanCode}; " +
+                        "₹${allocation.interestAmount} interest and ₹${allocation.principalAmount} principal " +
+                        "allocated; receipt $receipt.",
+                    createdAtEpoch = timestamp,
+                )
+            )
+            transactionIds
+        }
+    }
+
     suspend fun reversePayment(transactionId: Long, reason: String): Long = withContext(Dispatchers.IO) {
         require(reason.isNotBlank()) { "A correction reason is required." }
         db.withTransaction {
@@ -519,7 +832,8 @@ class AppRepository(context: Context) {
                     loanId = original.loanId,
                     customerId = original.customerId,
                     paymentDateEpoch = timestamp,
-                    amount = original.amount,
+                    amount = original.amountDecimal.toDouble(),
+                    amountPaise = toPaise(original.amountDecimal),
                     type = "REVERSAL",
                     method = "OTHER",
                     receiptNumber = "REV-${original.receiptNumber}-$timestamp",
@@ -541,8 +855,16 @@ class AppRepository(context: Context) {
         }
     }
 
-    suspend fun settleLoan(loanId: Long, method: String, remarks: String?): Unit =
+    suspend fun settleLoan(
+        loanId: Long,
+        method: String,
+        remarks: String?,
+        jewelleryReleaseConfirmed: Boolean,
+    ): Unit =
         withContext(Dispatchers.IO) {
+            require(jewelleryReleaseConfirmed) {
+                "Confirm the pledged jewellery release before closing the loan."
+            }
             db.withTransaction {
                 val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
                 check(loan.status == "ACTIVE" && !loan.isArchived) { "This loan is not active." }
@@ -556,6 +878,7 @@ class AppRepository(context: Context) {
                             customerId = loan.customerId,
                             paymentDateEpoch = now,
                             amount = balance.unpaidInterest.toDouble(),
+                            amountPaise = toPaise(balance.unpaidInterest),
                             type = "INTEREST_PAYMENT",
                             method = method,
                             receiptNumber = "$receipt-I",
@@ -570,6 +893,7 @@ class AppRepository(context: Context) {
                             customerId = loan.customerId,
                             paymentDateEpoch = now,
                             amount = balance.principalOutstanding.toDouble(),
+                            amountPaise = toPaise(balance.principalOutstanding),
                             type = "PRINCIPAL_PAYMENT",
                             method = method,
                             receiptNumber = "$receipt-P",
@@ -584,7 +908,8 @@ class AppRepository(context: Context) {
                         entityId = loanId,
                         action = "SETTLED",
                         message = "Loan ${loan.loanCode} settled; principal ₹${balance.principalOutstanding}, " +
-                            "interest ₹${balance.unpaidInterest}. Remarks: ${remarks?.trim().orEmpty()}",
+                            "interest ₹${balance.unpaidInterest}; pledged jewellery release confirmed. " +
+                                "Remarks: ${remarks?.trim().orEmpty()}",
                         createdAtEpoch = now,
                     )
                 )
@@ -595,6 +920,55 @@ class AppRepository(context: Context) {
         withContext(Dispatchers.IO) {
             val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
             balanceFor(loan, db.transactionDao().getForLoan(loanId), asOfEpochMillis)
+        }
+
+    suspend fun evaluateAndRecordRiskAlert(loanId: Long): RiskAlertChange =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
+                val severity = if (loan.status != "ACTIVE" || loan.isArchived) {
+                    "NONE"
+                } else {
+                    val items = db.jewelleryItemDao().getForLoan(loanId)
+                    val values = items.mapNotNull { it.acceptedValuePaise }
+                    if (items.isEmpty() || values.size != items.size || values.any { it <= 0L }) {
+                        "MISSING_VALUATION"
+                    } else {
+                        val balance = balanceFor(
+                            loan,
+                            db.transactionDao().getForLoan(loanId),
+                            System.currentTimeMillis(),
+                        )
+                        val collateral = java.math.BigDecimal.valueOf(values.sum(), 2)
+                        val exposurePercent = balance.totalExposure
+                            .multiply(java.math.BigDecimal("100"))
+                            .divide(collateral, 2, java.math.RoundingMode.HALF_UP)
+                        val red = db.settingsDao().readValue(SETTING_RED_ALERT_PERCENT)
+                            ?.toBigDecimalOrNull()
+                            ?: java.math.BigDecimal(DEFAULT_RED_ALERT_PERCENT)
+                        val yellow = db.settingsDao().readValue(SETTING_YELLOW_ALERT_PERCENT)
+                            ?.toBigDecimalOrNull()
+                            ?: java.math.BigDecimal(DEFAULT_YELLOW_ALERT_PERCENT)
+                        when {
+                            exposurePercent >= red -> "RED"
+                            exposurePercent >= yellow -> "YELLOW"
+                            else -> "NONE"
+                        }
+                    }
+                }
+                val stateKey = "risk_alert_state_$loanId"
+                val previous = db.settingsDao().readValue(stateKey)
+                if (previous != severity) {
+                    db.settingsDao().upsert(
+                        AppSettingEntity(
+                            key = stateKey,
+                            value = severity,
+                            updatedAtEpoch = System.currentTimeMillis(),
+                        )
+                    )
+                }
+                RiskAlertChange(severity, previous != severity)
+            }
         }
 
     suspend fun addGoldRate(rate: GoldRateEntity): Long = withContext(Dispatchers.IO) {
@@ -617,26 +991,68 @@ class AppRepository(context: Context) {
             disbursementDateEpochMillis = loan.disbursementDateEpoch,
             asOfEpochMillis = effectiveDate,
             transactions = transactions,
+            calculationMethod = loan.calculationMethod,
+            originalPrincipalPaise = loan.principalPaise,
         )
     }
+
+    private fun toPaise(amount: java.math.BigDecimal): Long =
+        amount.setScale(2, java.math.RoundingMode.HALF_UP).movePointRight(2).longValueExact()
 
     companion object {
         const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
         const val SETTING_BUSINESS_NAME = "business_name"
         const val SETTING_COLOR_PALETTE = "color_palette"
+        const val SETTING_THEME_MODE = "theme_mode"
+        const val SETTING_CUSTOM_PRIMARY = "custom_primary_color"
+        const val SETTING_CUSTOM_SECONDARY = "custom_secondary_color"
+        const val SETTING_CUSTOM_ACCENT = "custom_accent_color"
+        const val SETTING_CUSTOM_BACKGROUND = "custom_background_color"
+        const val SETTING_CUSTOM_CARD = "custom_card_color"
+        const val SETTING_CUSTOM_TEXT = "custom_text_color"
         const val SETTING_SMS_TEMPLATE = "sms_reminder_template"
         const val SETTING_WHATSAPP_TEMPLATE = "whatsapp_reminder_template"
+        const val SETTING_DEFAULT_MONTHLY_RATE = "default_monthly_interest_rate"
+        const val SETTING_GOLD_RATE_PER_GRAM = "gold_rate_per_gram"
+        const val SETTING_SILVER_RATE_PER_GRAM = "silver_rate_per_gram"
+        const val SETTING_GOLD_VALUATION_PERCENT = "gold_max_valuation_percent"
+        const val SETTING_SILVER_VALUATION_PERCENT = "silver_max_valuation_percent"
+        const val SETTING_AUTOMATIC_VALUATION = "automatic_valuation_enabled"
+        const val SETTING_RED_ALERT_PERCENT = "red_alert_percent"
+        const val SETTING_YELLOW_ALERT_PERCENT = "yellow_alert_percent"
         const val DEFAULT_BUSINESS_NAME = "Shree Jewellers"
         const val DEFAULT_SMS_TEMPLATE =
             "Hello {customerName}, this is a payment reminder from {storeName}. Please contact us when convenient."
         const val DEFAULT_WHATSAPP_TEMPLATE =
             "Hello {customerName}, this is a payment reminder from {storeName}. Please contact us when convenient."
-        private val COLOR_PALETTES = setOf("emerald", "navy", "plum", "terracotta")
+        const val DEFAULT_MONTHLY_INTEREST_RATE = "3"
+        const val DEFAULT_GOLD_VALUATION_PERCENT = "75"
+        const val DEFAULT_SILVER_VALUATION_PERCENT = "75"
+        const val DEFAULT_RED_ALERT_PERCENT = "90"
+        const val DEFAULT_YELLOW_ALERT_PERCENT = "75"
+        private val COLOR_PALETTES = setOf("emerald", "navy", "plum", "terracotta", "white", "black", "custom")
+        private val THEME_MODES = setOf("SYSTEM", "LIGHT", "DARK")
+        private val CUSTOM_COLOR_PATTERN = Regex("^#[0-9A-Fa-f]{6}$")
         private val APP_SETTING_KEYS = setOf(
             SETTING_BUSINESS_NAME,
             SETTING_COLOR_PALETTE,
+            SETTING_THEME_MODE,
+            SETTING_CUSTOM_PRIMARY,
+            SETTING_CUSTOM_SECONDARY,
+            SETTING_CUSTOM_ACCENT,
+            SETTING_CUSTOM_BACKGROUND,
+            SETTING_CUSTOM_CARD,
+            SETTING_CUSTOM_TEXT,
             SETTING_SMS_TEMPLATE,
             SETTING_WHATSAPP_TEMPLATE,
+            SETTING_DEFAULT_MONTHLY_RATE,
+            SETTING_GOLD_RATE_PER_GRAM,
+            SETTING_SILVER_RATE_PER_GRAM,
+            SETTING_GOLD_VALUATION_PERCENT,
+            SETTING_SILVER_VALUATION_PERCENT,
+            SETTING_AUTOMATIC_VALUATION,
+            SETTING_RED_ALERT_PERCENT,
+            SETTING_YELLOW_ALERT_PERCENT,
         )
         private fun messageConsentKey(customerId: Long) = "customer_message_consent_$customerId"
 

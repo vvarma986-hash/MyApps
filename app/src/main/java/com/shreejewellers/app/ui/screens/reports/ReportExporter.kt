@@ -35,7 +35,7 @@ object ReportExporter {
                         row.customerName,
                         row.loanCode,
                         row.type,
-                        amount(row.amount),
+                        amount(row.amountDecimal),
                         row.method,
                         row.receiptNumber,
                         row.remarks.orEmpty(),
@@ -120,7 +120,7 @@ object ReportExporter {
                 }
                 addLine(
                     "${dateTime(row.paymentDateEpoch)} | ${row.customerName} | ${row.loanCode} | " +
-                        "$type | ${amount(row.amount)} | ${row.receiptNumber}",
+                        "$type | ${amount(row.amountDecimal)} | ${row.receiptNumber}",
                     bodyPaint,
                 )
             }
@@ -136,6 +136,8 @@ object ReportExporter {
         Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(dateTimeFormat)
 
     private fun amount(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
+
+    private fun amount(value: java.math.BigDecimal): String = value.setScale(2).toPlainString()
 
     private fun csvField(value: String): String =
         "\"" + value.replace("\"", "\"\"") + "\""

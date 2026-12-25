@@ -46,4 +46,21 @@ interface LoanDao {
 
     @Query("UPDATE loans SET status = :status WHERE loanId = :loanId")
     suspend fun updateStatus(loanId: Long, status: String)
+
+    @Query(
+        "UPDATE loans SET status = 'APPROVED' " +
+            "WHERE loanId = :loanId AND status = 'PENDING_APPROVAL' AND isArchived = 0"
+    )
+    suspend fun approvePendingLoan(loanId: Long): Int
+
+    @Query(
+        "UPDATE loans SET status = 'ACTIVE', disbursementDateEpoch = :disbursementDateEpoch, " +
+            "maturityDateEpoch = :maturityDateEpoch " +
+            "WHERE loanId = :loanId AND status = 'APPROVED' AND isArchived = 0"
+    )
+    suspend fun markDisbursed(
+        loanId: Long,
+        disbursementDateEpoch: Long,
+        maturityDateEpoch: Long,
+    ): Int
 }

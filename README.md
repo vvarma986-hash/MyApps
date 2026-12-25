@@ -13,13 +13,16 @@ This is an active prototype, not a production-certified financial system. Do not
 - Unique loan references, item photos, customer documents, and customer-wise loan history
 - Loan search across cases by loan reference, customer name, phone, or customer ID
 - Loan filters for status, registration date range, and principal amount; sorting by date, amount, customer, or due date
-- Manual historical gold-rate entry and latest-rate collateral estimate/risk warnings
-- Loan disbursement, daily simple-interest accrual using actual elapsed days / actual-365
-- Interest-only and principal payment entry with balance checks
+- Nine-option home hub, expandable navigation drawer, and clickable database-backed business overview
+- Loan applications, approval, and explicit disbursement as separate workflow steps
+- Fixed-30-day-month simple interest for new loans; existing loans retain their stored actual/365 method
+- Gold/silver rates, purity-based valuation snapshots, optional manual adjustments, and configurable risk thresholds
+- Combined payments allocated to interest first and then principal; paise snapshots and append-only correction entries
+- Settlement requires confirmation of pledged-jewellery release
 - Append-only payment reversals with mandatory reason
 - Full loan settlement entries and audit history
 - Room/SQLCipher database; database key protected with Android Keystore-backed encrypted preferences
-- Room database migrations from version 1 through version 3, indexes, and screenshot/recent-app preview blocking
+- Room database migrations from version 1 through version 6, including jewellery valuation and paise backfills
 - Six-digit app PIN with optional strong biometric unlock, a five-minute inactivity lock, and temporary lockout after repeated incorrect PINs
 - Forgotten-PIN reset after Android device-credential or biometric verification
 - Password-based AES-GCM encrypted backup and restore, including integrity checks and a private pre-restore safety copy
@@ -27,8 +30,8 @@ This is an active prototype, not a production-certified financial system. Do not
 - Customer and pledged-jewellery photo/PDF attachments stored in the SQLCipher-encrypted database and included in database backups
 - Date-filtered ledger summaries with net reversals and CSV/PDF exports
 - Scheduled local maturity notifications, plus consent-gated SMS/WhatsApp drafts with handoff history
-- Configurable in-app business name, four color palettes, and editable SMS/WhatsApp reminder templates
-- Ten JVM tests across financial calculations, PIN hashing, and ledger report summaries
+- Configurable in-app business name, seven color palettes, appearance modes, custom colors, valuation settings, and editable reminder templates
+- JVM tests for fixed-month interest, principal changes, payment allocation, gold/silver valuation, PIN hashing, and ledger summaries
 
 See the [end-to-end user guide](docs/user-guide.md), [UI and workflow design](docs/ui-design.md), and [visual mockup](loan-app-ui-mockup.svg).
 
@@ -36,14 +39,15 @@ See the [end-to-end user guide](docs/user-guide.md), [UI and workflow design](do
 
 - Backup/restore has not had an end-to-end physical-device round-trip test; use test data and verify an export/restore before relying on it
 - Internal safety copies have no user-facing recovery browser
-- Actual/365 simple interest is the only supported calculation method, as selected; it may not match every contract
+- Risk overview uses the most recently accepted valuation snapshot; each item can be revalued manually, but background revaluation and risk notifications are not complete
+- Jewellery records are accessed through loan cases rather than a standalone jewellery library
+- Due/risk notifications, missing-valuation alerts, and alert deduplication need further implementation and verification
 - Reports are operational summaries, not accounting reconciliation or statutory reports
-- Historical gold valuation selection, configurable collateral-risk thresholds, and background risk checks
 - PDF receipt/report rendering, reminder delivery, photo/document selection, and attachment backup round-trip need device testing
-- Search/filter, settings, messaging, and loan-creation workflows need device smoke tests
+- Search/filter, settings, approval/disbursement, payment allocation, and loan-creation workflows need device smoke tests
 - UI, device install/update, and disaster-recovery tests; independent financial/accounting, privacy, security, and production-readiness review
 
-The loan form accepts an **annual simple-interest rate** and uses actual elapsed days over a 365-day year, rounding each accrued interval to paise. This may not match your loan agreements or local requirements; verify contract rules with a qualified financial/accounting professional.
+New loan applications accept a **monthly simple-interest rate**: the first positive accrual interval charges at least one 30-day month, and later dated intervals accrue without compounding. Older loans retain their stored method. These rules may not match every agreement or local requirement; verify contract rules with a qualified financial/accounting professional.
 
 ## Build and test
 
