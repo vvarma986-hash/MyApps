@@ -1,6 +1,6 @@
--- Current Room schema, version 1. The authoritative Room schema export is:
--- app/schemas/com.shreejewellers.app.data.AppDatabase/1.json
--- This prototype schema does not yet declare foreign keys or indexes.
+-- Room database version 2. The authoritative Room schema export is:
+-- app/schemas/com.shreejewellers.app.data.AppDatabase/2.json
+-- This schema has indexes but does not declare foreign keys.
 
 CREATE TABLE customers (
     customerId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -87,3 +87,17 @@ CREATE TABLE application_settings (
     value TEXT NOT NULL,
     updatedAtEpoch INTEGER NOT NULL
 );
+
+CREATE UNIQUE INDEX index_loans_loanCode ON loans(loanCode);
+CREATE INDEX index_loans_customerId ON loans(customerId);
+CREATE INDEX index_loans_status_isArchived ON loans(status, isArchived);
+CREATE INDEX index_jewellery_items_loanId ON jewellery_items(loanId);
+CREATE INDEX index_gold_rates_purity_dateEpoch ON gold_rates(purity, dateEpoch);
+CREATE INDEX index_loan_transactions_loanId_paymentDateEpoch
+    ON loan_transactions(loanId, paymentDateEpoch);
+CREATE INDEX index_loan_transactions_customerId_paymentDateEpoch
+    ON loan_transactions(customerId, paymentDateEpoch);
+CREATE INDEX index_loan_transactions_reversalOfTransactionId
+    ON loan_transactions(reversalOfTransactionId);
+CREATE UNIQUE INDEX index_loan_transactions_receiptNumber
+    ON loan_transactions(receiptNumber);

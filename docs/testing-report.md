@@ -1,18 +1,28 @@
-# Build verification report
+# Tests and verification
 
-## Passed in this environment
+## Unit test coverage
 
-- `gradlew.bat testDebugUnitTest assembleRelease` — successful
-- Financial calculator unit tests — 4 passed, 0 failures
-- Release APK signature — verified with APK Signature Scheme v2
-- Android SDK target — API 35; minimum API 33
+The current JVM unit test suite is `app/src/test/java/com/shreejewellers/app/FinancialCalculatorTest.kt`. It contains five tests covering simple-interest rounding and elapsed days, gold valuation by purity, principal/interest payment balance effects, payment reversal, and invalid purity input.
 
-## Not verified
+Run the suite from the repository root on Windows:
 
-- No Android phone or emulator was connected to this build environment.
-- SQLCipher/Room persistence on a device and app restart behavior have not been smoke-tested.
-- Customer/loan/payment workflows have not been exercised on an Android device.
-- Backup/restore, migration, notifications, messaging, reports and PDF behavior are not implemented or tested.
-- No independent financial/accounting, privacy, security, or production-readiness review has been performed.
+```powershell
+.\gradlew.bat testDebugUnitTest
+```
 
-The successful APK build and calculator tests do not establish production readiness. Do not use this prototype as the sole source of business records.
+GitHub Actions also runs `testDebugUnitTest` when code is pushed to a `feature/**` branch and for pull requests targeting `main`. A passing unit-test job does not mean the app has passed device or production testing.
+
+## Verification status in this workspace
+
+The test command could not run here because no Android SDK is configured (`ANDROID_HOME` or `local.properties` is missing). This is an environment setup issue, not a reported test failure. Configure Android SDK Platform 35 and rerun the command before relying on local results. CI installs the SDK on its runner.
+
+## Not covered by the current automated tests
+
+- Android instrumentation/UI tests and physical-device or emulator smoke tests
+- SQLCipher/Room persistence, migrations, and app restart behavior on a device
+- Customer, loan, payment, and settlement user workflows
+- End-to-end encrypted backup/restore on a physical device
+- Notifications, messaging, reports, or PDF output
+- Independent financial/accounting, privacy, security, or production-readiness review
+
+Do not treat passing calculator unit tests or a successful APK build as production certification.
