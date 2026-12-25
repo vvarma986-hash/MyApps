@@ -163,5 +163,46 @@ class AppDatabaseMigrationTest {
         } finally {
             InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(databaseName)
         }
+
+        @Test
+        fun versionSixMigrationPreservesLegacyPurityAndAddsNewPercentageFields() {
+            val databaseName = "migration-${UUID.randomUUID()}"
+            try {
+                val legacyDatabase = helper.createDatabase(databaseName, 6)
+                legacyDatabase.execSQL(
+                    "INSERT INTO jewellery_items " +
+                        "(loanId, category, description, pieces, grossWeight, stoneWeight, " +
+                        "otherDeductions, netGoldWeight, purity, hallmark, remarks, metalType, " +
+                        "valuationRatePerGram, valuationPercentage, calculatedValuePaise, " +
+                        "manualAdjustmentPaise, acceptedValuePaise, valuationDateEpoch, manualAdjustmentReason) " +
+                        "VALUES (7, 'RING', 'Legacy ring', 1, 5.0, 0.0, 0.0, 5.0, 22, NULL, NULL, " +
+                        "'GOLD', '10000', '75', 5000000, 0, 5000000, 1000, NULL)"
+                )
+                legacyDatabase.close()
+
+                val database = helper.runMigrationsAndValidate(
+                    databaseName,
+                    7,
+                    true,
+                    AppDatabase.MIGRATION_6_7,
+                )
+                try {
+                    database.query(
+                        "SELECT purity, purityPercentage, acceptedValuePaise, eligibleValuePaise " +
+                            "FROM jewellery_items"
+                    ).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                        assertEquals(22, cursor.getInt(cursor.getColumnIndexOrThrow("purity")))
+                        assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("purityPercentage")))
+                        assertEquals(5_000_000L, cursor.getLong(cursor.getColumnIndexOrThrow("acceptedValuePaise")))
+                        assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("eligibleValuePaise")))
+                    }
+                } finally {
+                    database.close()
+                }
+            } finally {
+                InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(databaseName)
+            }
+        }
     }
 }

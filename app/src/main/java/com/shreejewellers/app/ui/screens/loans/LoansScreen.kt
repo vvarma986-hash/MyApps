@@ -49,12 +49,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.format.DateTimeFormatter
 import com.shreejewellers.app.data.entity.CustomerEntity
-import com.shreejewellers.app.data.entity.GoldRateEntity
 import com.shreejewellers.app.data.entity.JewelleryItemEntity
 import com.shreejewellers.app.data.entity.LoanEntity
 import com.shreejewellers.app.data.repository.AppRepository
 import com.shreejewellers.app.data.repository.LoanItemAttachmentDraft
 import com.shreejewellers.app.ui.components.RecordAttachmentsDialog
+import com.shreejewellers.app.ui.components.CustomerMessagingDialog
 import com.shreejewellers.app.ui.theme.LocalBusinessName
 import com.shreejewellers.app.util.FinancialCalculator
 import kotlinx.coroutines.launch
@@ -70,13 +70,12 @@ private data class JewelleryDraft(
     val description: String = "",
     val pieces: String = "1",
     val grossWeight: String = "",
+    val netWeight: String = "",
     val stoneWeight: String = "0",
     val deductions: String = "0",
-    val purity: String = "22",
-    val photoUri: Uri? = null,
-    val manualAdjustment: String = "0",
-    val manualAcceptedValue: String = "",
-    val adjustmentReason: String = "",
+    val purity: String = "91.6",
+    val photoUris: List<Uri> = emptyList(),
+    val capturedPhotos: List<ByteArray> = emptyList(),
 )
 
 @Composable
@@ -84,18 +83,25 @@ fun LoansScreen(
     pageTitle: String = "Loans",
     initialStatusFilter: String = "ALL",
     autoOpenCreate: Boolean = false,
+    initialLoanId: Long? = null,
 ) {
     val context = LocalContext.current
     val repository = remember(context) { AppRepository(context) }
     val loans by repository.observeLoans().collectAsState(initial = emptyList())
     val customers by repository.observeAllCustomers().collectAsState(initial = emptyList())
-    val goldRates by repository.observeGoldRates().collectAsState(initial = emptyList())
     val transactionCount by repository.observeTransactionCount().collectAsState(initial = 0)
     val jewelleryItemCount by repository.observeJewelleryItemCount().collectAsState(initial = 0)
-    val redAlertThreshold by repository.observeAppSetting(AppRepository.SETTING_RED_ALERT_PERCENT)
+    val yellowThreshold by repository.observeAppSetting(AppRepository.SETTING_YELLOW_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_YELLOW_ALERT_PERCENT)
+    val redThreshold by repository.observeAppSetting(AppRepository.SETTING_RED_ALERT_PERCENT)
         .collectAsState(initial = AppRepository.DEFAULT_RED_ALERT_PERCENT)
+    val criticalThreshold by repository.observeAppSetting(AppRepository.SETTING_CRITICAL_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_CRITICAL_ALERT_PERCENT)
+    val activeGoldRate by repository.observeAppSetting(AppRepository.SETTING_GOLD_RATE_PER_GRAM)
+        .collectAsState(initial = "0")
+    val activeSilverRate by repository.observeAppSetting(AppRepository.SETTING_SILVER_RATE_PER_GRAM)
+        .collectAsState(initial = "0")
     var showCreateLoan by remember(autoOpenCreate) { mutableStateOf(autoOpenCreate) }
-    var showGoldRate by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var statusFilter by remember(initialStatusFilter) { mutableStateOf(initialStatusFilter) }
@@ -107,25 +113,19 @@ fun LoansScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var redAlertLoanIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var riskCalculationError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(loans, transactionCount, jewelleryItemCount, redAlertThreshold) {
+    LaunchedEffect(
+        loans, transactionCount, jewelleryItemCount, yellowThreshold, redThreshold,
+        criticalThreshold, activeGoldRate, activeSilverRate,
+    ) {
         try {
             redAlertLoanIds = withContext(Dispatchers.IO) {
                 val active = loans.filter { it.loan.status == "ACTIVE" && !it.loan.isArchived }
-                val threshold = redAlertThreshold?.toDoubleOrNull()
-                    ?: AppRepository.DEFAULT_RED_ALERT_PERCENT.toDouble()
                 active.mapNotNull { row ->
-                    val items = repository.getJewelleryItems(row.loan.loanId)
-                    val values = items.mapNotNull { it.acceptedValuePaise }
-                    if (items.isEmpty() || values.size != items.size || values.any { it <= 0L }) {
-                        null
-                    } else {
-                        val balance = repository.getBalance(row.loan.loanId)
-                        val collateralPaise = values.sum()
-                        val ratio = balance.totalExposure
-                            .multiply(BigDecimal("100"))
-                            .divide(BigDecimal.valueOf(collateralPaise, 2), 2, java.math.RoundingMode.HALF_UP)
-                            .toDouble()
-                        row.loan.loanId.takeIf { ratio >= threshold }
+                    val risk = repository.currentLoanRisk(row.loan.loanId)
+                    row.loan.loanId.takeIf {
+                        risk.level == com.shreejewellers.app.util.LoanRiskLevel.RED ||
+                            risk.level == com.shreejewellers.app.util.LoanRiskLevel.CRITICAL ||
+                            risk.level == com.shreejewellers.app.util.LoanRiskLevel.VALUATION_REQUIRED
                     }
                 }.toSet()
             }
@@ -135,7 +135,7 @@ fun LoansScreen(
         }
     }
     val visibleLoans = remember(
-        loans, searchText, statusFilter, fromDate, toDate, minimumAmount, maximumAmount, sortOrder,
+        loans, searchText, statusFilter, fromDate, toDate, minimumAmount, maximumAmount, sortOrder, initialLoanId,
         redAlertLoanIds,
     ) {
         val query = searchText.trim()
@@ -143,6 +143,7 @@ fun LoansScreen(
         val end = parseSearchDate(toDate)
         val today = LocalDate.now(ZoneOffset.UTC)
         loans.asSequence()
+        .filter { initialLoanId == null || it.loan.loanId == initialLoanId }
             .filter { row ->
                 query.isBlank() ||
                     row.loan.loanCode.contains(query, ignoreCase = true) ||
@@ -197,7 +198,6 @@ fun LoansScreen(
             ) {
                 Text(pageTitle, style = MaterialTheme.typography.headlineMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { showGoldRate = true }) { Text("Gold rate") }
                     Button(onClick = { showCreateLoan = true }) {
                         Text("New loan")
                     }
@@ -262,15 +262,6 @@ fun LoansScreen(
                 }
             }
         }
-        goldRates.firstOrNull { it.purity == 24 }?.let { rate ->
-            item {
-                Text(
-                    "Latest 24K rate: ₹${money(rate.ratePerGram)}/g · " +
-                        "${Instant.ofEpochMilli(rate.dateEpoch).atZone(ZoneOffset.UTC).toLocalDate()}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
         if (customers.isEmpty()) {
             item { Text("No customers yet. Add one directly from New loan.") }
         }
@@ -283,7 +274,11 @@ fun LoansScreen(
             }
         }
         items(visibleLoans, key = { it.loan.loanId }) { row ->
-            LoanCard(row = row, repository = repository, goldRates = goldRates)
+            LoanCard(
+                row = row,
+                repository = repository,
+                customer = customers.firstOrNull { it.customerId == row.customerIdSearch },
+            )
         }
     }
 
@@ -412,13 +407,6 @@ fun LoansScreen(
         )
     }
 
-    if (showGoldRate) {
-        GoldRateDialog(
-            repository = repository,
-            onDismiss = { showGoldRate = false },
-            onSaved = { showGoldRate = false },
-        )
-    }
 }
 
 private fun parseSearchDate(value: String): LocalDate? =
@@ -458,7 +446,7 @@ private fun readAttachment(context: Context, uri: Uri): ByteArray {
 private fun LoanCard(
     row: com.shreejewellers.app.data.dao.LoanListRow,
     repository: AppRepository,
-    goldRates: List<GoldRateEntity>,
+    customer: CustomerEntity?,
 ) {
     val loan = row.loan
     val businessName = LocalBusinessName.current
@@ -482,16 +470,22 @@ private fun LoanCard(
         .collectAsState(initial = AppRepository.DEFAULT_YELLOW_ALERT_PERCENT)
     val redAlertPercent by repository.observeAppSetting(AppRepository.SETTING_RED_ALERT_PERCENT)
         .collectAsState(initial = AppRepository.DEFAULT_RED_ALERT_PERCENT)
+    val criticalAlertPercent by repository.observeAppSetting(AppRepository.SETTING_CRITICAL_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_CRITICAL_ALERT_PERCENT)
     var showPayment by remember { mutableStateOf(false) }
     var showSettlement by remember { mutableStateOf(false) }
     var showDisbursement by remember { mutableStateOf(false) }
     var attachmentItem by remember { mutableStateOf<JewelleryItemEntity?>(null) }
+    var showCustomerMessage by remember { mutableStateOf(false) }
     var transactionToReverse by remember { mutableStateOf<com.shreejewellers.app.data.entity.LoanTransactionEntity?>(null) }
     var receiptTransaction by remember {
         mutableStateOf<com.shreejewellers.app.data.entity.LoanTransactionEntity?>(null)
     }
     var receiptStatus by remember { mutableStateOf<String?>(null) }
     var receiptError by remember { mutableStateOf<String?>(null) }
+    var currentRisk by remember(loan.loanId) {
+        mutableStateOf<com.shreejewellers.app.util.CurrentMarketLoanRiskResult?>(null)
+    }
     val receiptLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri: Uri? ->
@@ -537,47 +531,14 @@ private fun LoanCard(
         calculationMethod = loan.calculationMethod,
         originalPrincipalPaise = loan.principalPaise,
     )
-    val latest24KRate = goldRates.firstOrNull { it.purity == 24 }?.ratePerGram
-    val collateralPaiseValues = items.map { item ->
-        val rate = if (item.metalType == "GOLD") {
-            configuredGoldRate?.toBigDecimalOrNull()
-                ?.takeIf { it.signum() > 0 }
-                ?: latest24KRate?.let { BigDecimal.valueOf(it) }
-        } else {
-            configuredSilverRate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
-        }
-        val percent = if (item.metalType == "GOLD") {
-            configuredGoldPercent?.toBigDecimalOrNull()
-                ?: BigDecimal(AppRepository.DEFAULT_GOLD_VALUATION_PERCENT)
-        } else {
-            configuredSilverPercent?.toBigDecimalOrNull()
-                ?: BigDecimal(AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
-        }
-        if (rate == null) {
-            item.acceptedValuePaise
-        } else {
-            runCatching {
-                com.shreejewellers.app.util.JewelleryValuationCalculator.calculate(
-                    metalType = item.metalType,
-                    netWeightGrams = BigDecimal.valueOf(item.netGoldWeight),
-                    purity = item.purity,
-                    ratePerGram = rate,
-                    maximumValuationPercent = percent,
-                ).calculatedValuePaise
-            }.getOrNull()
+    LaunchedEffect(
+        loan, items, payments, configuredGoldRate, configuredSilverRate,
+        yellowAlertPercent, redAlertPercent, criticalAlertPercent,
+    ) {
+        currentRisk = withContext(Dispatchers.IO) {
+            repository.currentLoanRisk(loan.loanId)
         }
     }
-    val collateralValue = collateralPaiseValues.takeIf {
-        items.isNotEmpty() && it.all { value -> value != null }
-    }?.sumOf { it ?: 0L }?.let { BigDecimal.valueOf(it, 2).toDouble() }
-        ?.takeIf { it > 0.0 }
-    val exposureRatio = collateralValue?.takeIf { it > 0.0 }?.let {
-        balance.totalExposure.toDouble() * 100.0 / it
-    }
-    val yellowThreshold = yellowAlertPercent?.toDoubleOrNull()
-        ?: AppRepository.DEFAULT_YELLOW_ALERT_PERCENT.toDouble()
-    val redThreshold = redAlertPercent?.toDoubleOrNull()
-        ?: AppRepository.DEFAULT_RED_ALERT_PERCENT.toDouble()
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -589,25 +550,37 @@ private fun LoanCard(
             Text(loan.loanCode, style = MaterialTheme.typography.titleLarge)
             Text(row.customerName, style = MaterialTheme.typography.bodyLarge)
             Text(row.customerMobile)
+            if (currentRisk?.level in setOf(
+                    com.shreejewellers.app.util.LoanRiskLevel.YELLOW,
+                    com.shreejewellers.app.util.LoanRiskLevel.RED,
+                    com.shreejewellers.app.util.LoanRiskLevel.CRITICAL,
+                ) && customer != null
+            ) {
+                TextButton(onClick = { showCustomerMessage = true }) {
+                    Text("Prepare customer reminder")
+                }
+            }
             Text("Status: ${loan.status.replace('_', ' ')}")
             Text("Principal issued: ₹${money(loan.principalAmount)}")
             Text("Principal outstanding: ₹${balance.principalOutstanding}")
             Text("Accrued unpaid interest: ₹${balance.unpaidInterest}")
-            if (collateralValue != null) {
-                Text("Estimated collateral value: ₹${money(collateralValue)}")
-                Text("Exposure / collateral: ${"%.1f".format(java.util.Locale.US, exposureRatio)}%")
-                if (exposureRatio != null && exposureRatio >= yellowThreshold) {
+            Text(
+                "Jewellery Market Value: ${currentRisk?.currentMarketValuePaise?.let {
+                    "₹${BigDecimal.valueOf(it, 2)}"
+                } ?: "VALUATION REQUIRED"}",
+            )
+            currentRisk?.let { risk ->
+                Text("Total loan exposure: ₹${BigDecimal.valueOf(risk.totalExposurePaise, 2)}")
+                Text("Exposure: ${risk.exposurePercent?.let { "$it%" } ?: "Not available"}")
+                Text("Risk status: ${risk.level.name.replace('_', ' ')}")
+                if (risk.reasons.isNotEmpty()) {
                     Text(
-                        if (exposureRatio >= redThreshold) {
-                            "HIGH RISK — exposure has reached the configured ${redThreshold}% threshold."
-                        } else {
-                            "EARLY WARNING — exposure has reached the configured ${yellowThreshold}% threshold."
-                        },
-                        color = MaterialTheme.colorScheme.error,
+                        "Alert reason: ${risk.reasons.joinToString { it.name.lowercase().replace('_', ' ') }}",
+                        color = if (risk.level == com.shreejewellers.app.util.LoanRiskLevel.NORMAL) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else MaterialTheme.colorScheme.error,
                     )
                 }
-            } else {
-                Text("Collateral valuation is incomplete. Add rates or a manual accepted value for every item.")
             }
             Text(
                 if (loan.calculationMethod == FinancialCalculator.FIXED_30_DAY_MONTH) {
@@ -616,12 +589,10 @@ private fun LoanCard(
                     "Rate: ${loan.interestRate}% p.a. · ${loan.durationDays} days"
                 }
             )
-            Text("Maturity: ${Instant.ofEpochMilli(loan.maturityDateEpoch).atZone(ZoneOffset.UTC).toLocalDate()}")
+            Text("Maturity: ${Instant.ofEpochMilli(loan.maturityDateEpoch).atZone(java.time.ZoneId.systemDefault()).toLocalDate()}")
             items.forEach { item ->
                 val itemRate = if (item.metalType == "GOLD") {
-                    configuredGoldRate?.toBigDecimalOrNull()
-                        ?.takeIf { it.signum() > 0 }
-                        ?: latest24KRate?.let { BigDecimal.valueOf(it) }
+                    configuredGoldRate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
                 } else {
                     configuredSilverRate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
                 }
@@ -632,13 +603,19 @@ private fun LoanCard(
                     configuredSilverPercent?.toBigDecimalOrNull()
                         ?: BigDecimal(AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
                 }
+                val purityDisplay = item.purityPercentage
+                    ?: com.shreejewellers.app.util.JewelleryValuationCalculator
+                        .legacyPurityPercentage(item.metalType, item.purity).stripTrailingZeros().toPlainString()
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "${item.description} · ${item.metalType.lowercase().replaceFirstChar { it.uppercase() }} " +
-                            "· ${item.netGoldWeight} g · purity ${item.purity}",
+                            "· ${item.netGoldWeight} g · purity $purityDisplay%",
                     )
                     item.acceptedValuePaise?.let {
-                        Text("Accepted valuation: ₹${BigDecimal.valueOf(it, 2)}")
+                        Text("Original market value: ₹${BigDecimal.valueOf(it, 2)}")
+                    }
+                    item.currentMarketValuePaise?.let {
+                        Text("Latest recorded market value: ₹${BigDecimal.valueOf(it, 2)}")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { attachmentItem = item }) { Text("Photos / files") }
@@ -777,6 +754,14 @@ private fun LoanCard(
             onDismiss = { attachmentItem = null },
         )
     }
+
+    if (showCustomerMessage && customer != null) {
+        CustomerMessagingDialog(
+            customer = customer,
+            repository = repository,
+            onDismiss = { showCustomerMessage = false },
+        )
+    }
 }
 
 @Composable
@@ -884,7 +869,6 @@ private fun CreateLoanDialog(
     val context = LocalContext.current
     val defaultMonthlyRate by repository.observeAppSetting(AppRepository.SETTING_DEFAULT_MONTHLY_RATE)
         .collectAsState(initial = AppRepository.DEFAULT_MONTHLY_INTEREST_RATE)
-    val goldRates by repository.observeGoldRates().collectAsState(initial = emptyList())
     val configuredGoldRate by repository.observeAppSetting(AppRepository.SETTING_GOLD_RATE_PER_GRAM)
         .collectAsState(initial = "0")
     val configuredSilverRate by repository.observeAppSetting(AppRepository.SETTING_SILVER_RATE_PER_GRAM)
@@ -893,11 +877,12 @@ private fun CreateLoanDialog(
         .collectAsState(initial = AppRepository.DEFAULT_GOLD_VALUATION_PERCENT)
     val configuredSilverPercent by repository.observeAppSetting(AppRepository.SETTING_SILVER_VALUATION_PERCENT)
         .collectAsState(initial = AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
-    val automaticValuationSetting by repository.observeAppSetting(AppRepository.SETTING_AUTOMATIC_VALUATION)
-        .collectAsState(initial = "true")
     var selectedCustomer by remember { mutableStateOf(customers.firstOrNull()) }
     var customerMenu by remember { mutableStateOf(false) }
     var principal by remember { mutableStateOf("") }
+    var principalManuallyEdited by remember { mutableStateOf(false) }
+    var eligibilityOverrideConfirmed by remember { mutableStateOf(false) }
+    var eligibilityOverrideReason by remember { mutableStateOf("") }
     var showInlineCustomer by remember { mutableStateOf(false) }
     var showCustomerDocuments by remember { mutableStateOf(false) }
     var photoTargetIndex by remember { mutableStateOf<Int?>(null) }
@@ -911,15 +896,60 @@ private fun CreateLoanDialog(
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val itemPhotoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent(),
-    ) { uri ->
+        ActivityResultContracts.GetMultipleContents(),
+    ) { uris ->
         val index = photoTargetIndex
-        if (uri != null && index != null) {
+        if (uris.isNotEmpty() && index != null) {
             jewelleryDrafts = jewelleryDrafts.mapIndexed { itemIndex, draft ->
-                if (itemIndex == index) draft.copy(photoUri = uri) else draft
+                if (itemIndex == index) draft.copy(photoUris = draft.photoUris + uris) else draft
             }
         }
         photoTargetIndex = null
+    }
+    val cameraTarget = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview(),
+    ) { bitmap ->
+        val index = photoTargetIndex
+        if (bitmap != null && index != null) {
+            val output = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output)
+            jewelleryDrafts = jewelleryDrafts.mapIndexed { itemIndex, draft ->
+                if (itemIndex == index) draft.copy(capturedPhotos = draft.capturedPhotos + output.toByteArray())
+                else draft
+            }
+        }
+        photoTargetIndex = null
+    }
+    fun calculateDraftValuation(draft: JewelleryDraft) =
+        runCatching {
+            val net = draft.netWeight.toBigDecimalOrNull() ?: BigDecimal.ZERO
+            val purity = draft.purity.toBigDecimalOrNull()
+            val rate = if (draft.metalType == "GOLD") {
+                configuredGoldRate?.toBigDecimalOrNull()
+            } else {
+                configuredSilverRate?.toBigDecimalOrNull()
+            }
+            val eligibility = if (draft.metalType == "GOLD") {
+                configuredGoldPercent?.toBigDecimalOrNull()
+                    ?: BigDecimal(AppRepository.DEFAULT_GOLD_VALUATION_PERCENT)
+            } else {
+                configuredSilverPercent?.toBigDecimalOrNull()
+                    ?: BigDecimal(AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
+            }
+            if (net.signum() <= 0 || purity == null || rate == null) null
+            else com.shreejewellers.app.util.JewelleryValuationCalculator.calculateMarketValue(
+                net,
+                purity,
+                rate,
+                eligibility,
+            )
+        }.getOrNull()
+    val totalEligiblePaise = jewelleryDrafts.sumOf { calculateDraftValuation(it)?.eligibleAmountPaise ?: 0L }
+    val totalMarketValuePaise = jewelleryDrafts.sumOf { calculateDraftValuation(it)?.marketValuePaise ?: 0L }
+    LaunchedEffect(totalEligiblePaise) {
+        if (!principalManuallyEdited) {
+            principal = BigDecimal.valueOf(totalEligiblePaise, 2).toPlainString()
+        }
     }
     LaunchedEffect(customers) {
         if (selectedCustomer == null) selectedCustomer = customers.firstOrNull()
@@ -927,7 +957,7 @@ private fun CreateLoanDialog(
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Create gold loan") },
+        title = { Text("Create jewellery loan") },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
@@ -957,11 +987,47 @@ private fun CreateLoanDialog(
                 }
                 OutlinedTextField(
                     principal,
-                    { principal = it },
-                    label = { Text("Principal (₹) *") },
+                    {
+                        principal = it
+                        principalManuallyEdited = true
+                    },
+                    label = { Text("Actual Loan Amount (₹) *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                 )
+                Text(
+                    "Eligible Loan Amount: ₹${BigDecimal.valueOf(totalEligiblePaise, 2)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "Jewellery Market Value: ₹${BigDecimal.valueOf(totalMarketValuePaise, 2)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val actualAmountPaise = principal.toBigDecimalOrNull()
+                    ?.setScale(2, java.math.RoundingMode.HALF_UP)
+                    ?.movePointRight(2)
+                    ?.let { runCatching { it.longValueExact() }.getOrNull() }
+                if (actualAmountPaise != null && actualAmountPaise > totalEligiblePaise) {
+                    Text(
+                        "Warning: actual amount exceeds jewellery eligibility.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = eligibilityOverrideConfirmed,
+                            onCheckedChange = { eligibilityOverrideConfirmed = it },
+                        )
+                        Text("Explicitly approve eligibility override")
+                    }
+                    if (eligibilityOverrideConfirmed) {
+                        OutlinedTextField(
+                            value = eligibilityOverrideReason,
+                            onValueChange = { eligibilityOverrideReason = it.take(500) },
+                            label = { Text("Override reason *") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
                 OutlinedTextField(
                     annualRate,
                     { annualRate = it },
@@ -995,7 +1061,7 @@ private fun CreateLoanDialog(
                                         if (itemIndex == index) {
                                             item.copy(
                                                 metalType = metal,
-                                                purity = if (metal == "GOLD") "22" else "925",
+                                                purity = if (metal == "GOLD") "91.6" else "92.5",
                                             )
                                         } else item
                                     }
@@ -1019,18 +1085,21 @@ private fun CreateLoanDialog(
                     OutlinedButton(
                         onClick = {
                             photoTargetIndex = index
-                            itemPhotoPicker.launch("image/*")
+                            cameraTarget.launch(null)
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (draft.photoUri == null) "Add item photo" else "Change item photo")
+                        Text("Take jewellery photo")
                     }
-                    draft.photoUri?.let { photo ->
-                        Text(
-                            "Photo selected: ${photo.lastPathSegment?.substringAfterLast('/') ?: "item image"}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                    OutlinedButton(
+                        onClick = {
+                            photoTargetIndex = index
+                            itemPhotoPicker.launch("image/*")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Choose from gallery · add photos") }
+                    val photoCount = draft.photoUris.size + draft.capturedPhotos.size
+                    if (photoCount > 0) Text("$photoCount jewellery photo(s) attached")
                     OutlinedTextField(
                         draft.pieces,
                         { value -> jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item -> if (i == index) item.copy(pieces = value.filter(Char::isDigit).take(4)) else item } },
@@ -1041,7 +1110,14 @@ private fun CreateLoanDialog(
                     OutlinedTextField(
                         draft.grossWeight,
                         { value -> jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item -> if (i == index) item.copy(grossWeight = value) else item } },
-                        label = { Text("Gross weight (g) *") },
+                        label = { Text("Gross weight (g), optional") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        draft.netWeight,
+                        { value -> jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item -> if (i == index) item.copy(netWeight = value) else item } },
+                        label = { Text("Net weight (g) *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                     )
@@ -1061,20 +1137,15 @@ private fun CreateLoanDialog(
                     )
                     OutlinedTextField(
                         draft.purity,
-                        { value -> jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item -> if (i == index) item.copy(purity = value.filter(Char::isDigit).take(4)) else item } },
-                        label = { Text(if (draft.metalType == "GOLD") "Purity (K) *" else "Silver purity (per mille) *") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        { value -> jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item -> if (i == index) item.copy(purity = value.filter { char -> char.isDigit() || char == '.' }.take(7)) else item } },
+                        label = { Text("Purity (%) *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                     )
-                    val net = (draft.grossWeight.toDoubleOrNull() ?: 0.0) -
-                        (draft.stoneWeight.toDoubleOrNull() ?: 0.0) -
-                        (draft.deductions.toDoubleOrNull() ?: 0.0)
-                    Text("Calculated net gold: ${"%.3f".format(java.util.Locale.US, net.coerceAtLeast(0.0))} g")
-                    val latestGoldRate = goldRates.firstOrNull { it.purity == 24 }?.ratePerGram
+                    val net = draft.netWeight.toDoubleOrNull() ?: 0.0
+                    Text("Net weight: ${"%.3f".format(java.util.Locale.US, net.coerceAtLeast(0.0))} g")
                     val configuredRate = if (draft.metalType == "GOLD") {
-                        configuredGoldRate?.toBigDecimalOrNull()
-                            ?.takeIf { it.signum() > 0 }
-                            ?: latestGoldRate?.let { BigDecimal.valueOf(it) }
+                        configuredGoldRate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
                     } else {
                         configuredSilverRate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
                     }
@@ -1085,64 +1156,23 @@ private fun CreateLoanDialog(
                         configuredSilverPercent?.toBigDecimalOrNull()
                             ?: BigDecimal(AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
                     }
-                    val automaticValuation = automaticValuationSetting != "false"
-                    val valuation = if (
-                        automaticValuation && configuredRate != null && net > 0.0
-                    ) {
+                    val valuation = if (configuredRate != null && net > 0.0) {
                         runCatching {
-                            com.shreejewellers.app.util.JewelleryValuationCalculator.calculate(
-                                metalType = draft.metalType,
-                                netWeightGrams = BigDecimal.valueOf(net),
-                                purity = draft.purity.toInt(),
-                                ratePerGram = configuredRate,
-                                maximumValuationPercent = valuationPercent,
-                                manualAdjustment = draft.manualAdjustment.toBigDecimalOrNull()
-                                    ?: BigDecimal.ZERO,
+                            com.shreejewellers.app.util.JewelleryValuationCalculator.calculateMarketValue(
+                                BigDecimal.valueOf(net),
+                                draft.purity.toBigDecimal(),
+                                configuredRate,
+                                valuationPercent,
                             )
                         }.getOrNull()
                     } else null
                     Text(
-                        valuation?.let { "Calculated ₹${it.calculatedValue} · Accepted ₹${it.acceptedValue}" }
-                            ?: "Valuation required: configure a rate or enter an accepted value.",
+                        valuation?.let {
+                            "Jewellery Market Value: ₹${it.marketValue} · Loan Eligibility: $valuationPercent% · " +
+                                "Eligible Loan Amount: ₹${it.eligibleAmount}"
+                        } ?: "Valuation required: confirm today's metal rates in settings.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (valuation != null) {
-                        OutlinedTextField(
-                            value = draft.manualAdjustment,
-                            onValueChange = { value ->
-                                jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item ->
-                                    if (i == index) item.copy(manualAdjustment = value) else item
-                                }
-                            },
-                            label = { Text("Manual adjustment (+/- ₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                        )
-                        if (draft.manualAdjustment.toBigDecimalOrNull()?.signum() != 0) {
-                            OutlinedTextField(
-                                value = draft.adjustmentReason,
-                                onValueChange = { value ->
-                                    jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item ->
-                                        if (i == index) item.copy(adjustmentReason = value) else item
-                                    }
-                                },
-                                label = { Text("Adjustment reason *") },
-                                singleLine = true,
-                            )
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value = draft.manualAcceptedValue,
-                            onValueChange = { value ->
-                                jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item ->
-                                    if (i == index) item.copy(manualAcceptedValue = value) else item
-                                }
-                            },
-                            label = { Text("Manual accepted value (₹) *") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                        )
-                    }
                     if (jewelleryDrafts.size > 1) {
                         TextButton(onClick = {
                             jewelleryDrafts = jewelleryDrafts.filterIndexed { i, _ -> i != index }
@@ -1169,32 +1199,28 @@ private fun CreateLoanDialog(
                         error = "Complete all required fields with valid numbers."
                         return@TextButton
                     }
-                    val automaticValuation = automaticValuationSetting != "false"
-                    val latestGoldRate = goldRates.firstOrNull { it.purity == 24 }?.ratePerGram
                     val items = jewelleryDrafts.mapIndexedNotNull { _, draft ->
                         val pieces = draft.pieces.toIntOrNull()
                         val gross = draft.grossWeight.toDoubleOrNull()
+                        val net = draft.netWeight.toDoubleOrNull()
                         val stones = draft.stoneWeight.toDoubleOrNull()
                         val deductions = draft.deductions.toDoubleOrNull()
-                        val itemPurity = draft.purity.toIntOrNull()
-                        val purityRange = if (draft.metalType == "GOLD") 1..24 else 1..1000
-                        val net = if (gross != null && stones != null && deductions != null) {
-                            gross - stones - deductions
-                        } else null
-                        if (draft.description.isBlank() || pieces == null || gross == null ||
-                            stones == null || deductions == null || itemPurity == null ||
-                            net == null || net <= 0.0 || itemPurity !in purityRange
+                        val purityPercent = draft.purity.toBigDecimalOrNull()
+                        if (draft.description.isBlank() || pieces == null ||
+                            (gross != null && gross <= 0.0) ||
+                            stones == null || deductions == null || purityPercent == null ||
+                            purityPercent <= BigDecimal.ZERO || purityPercent > BigDecimal("100") ||
+                            net == null || net <= 0.0
                         ) {
                             null
                         } else {
+                            val netWeight = net
                             val configuredRate = if (draft.metalType == "GOLD") {
                                 configuredGoldRate?.toBigDecimalOrNull()
-                                    ?.takeIf { it.signum() > 0 }
-                                    ?: latestGoldRate?.let { BigDecimal.valueOf(it) }
                             } else {
                                 configuredSilverRate?.toBigDecimalOrNull()
-                                    ?.takeIf { it.signum() > 0 }
                             }
+                            val rate = configuredRate?.takeIf { it.signum() > 0 }
                             val valuationPercent = if (draft.metalType == "GOLD") {
                                 configuredGoldPercent?.toBigDecimalOrNull()
                                     ?: BigDecimal(AppRepository.DEFAULT_GOLD_VALUATION_PERCENT)
@@ -1202,36 +1228,17 @@ private fun CreateLoanDialog(
                                 configuredSilverPercent?.toBigDecimalOrNull()
                                     ?: BigDecimal(AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
                             }
-                            val adjustment = draft.manualAdjustment.toBigDecimalOrNull()
-                                ?: return@mapIndexedNotNull null
-                            if (adjustment.signum() != 0 && draft.adjustmentReason.isBlank()) {
-                                return@mapIndexedNotNull null
-                            }
-                            val valuation = if (
-                                automaticValuation && configuredRate != null
-                            ) {
+                            val valuation = if (rate != null) {
                                 runCatching {
-                                    com.shreejewellers.app.util.JewelleryValuationCalculator.calculate(
-                                        metalType = draft.metalType,
-                                        netWeightGrams = BigDecimal.valueOf(net),
-                                        purity = itemPurity,
-                                        ratePerGram = configuredRate,
-                                        maximumValuationPercent = valuationPercent,
-                                        manualAdjustment = adjustment,
+                                    com.shreejewellers.app.util.JewelleryValuationCalculator.calculateMarketValue(
+                                        BigDecimal.valueOf(netWeight),
+                                        purityPercent,
+                                        rate,
+                                        valuationPercent,
                                     )
                                 }.getOrNull()
                             } else null
-                            val manualValuePaise = draft.manualAcceptedValue.toBigDecimalOrNull()
-                                ?.takeIf { it.signum() > 0 }
-                                ?.let {
-                                    runCatching {
-                                        it.setScale(2, java.math.RoundingMode.HALF_UP)
-                                            .movePointRight(2).longValueExact()
-                                    }.getOrNull()
-                                }
-                            val acceptedValuePaise =
-                                valuation?.acceptedValuePaise ?: manualValuePaise
-                            if (acceptedValuePaise == null || acceptedValuePaise <= 0L) {
+                            if (valuation == null || valuation.marketValuePaise <= 0L) {
                                 return@mapIndexedNotNull null
                             }
                             JewelleryItemEntity(
@@ -1239,29 +1246,39 @@ private fun CreateLoanDialog(
                                 category = draft.category.trim().ifBlank { "OTHER" },
                                 description = draft.description.trim(),
                                 pieces = pieces,
-                                grossWeight = gross,
+                                grossWeight = gross ?: netWeight,
                                 stoneWeight = stones,
                                 otherDeductions = deductions,
-                                netGoldWeight = net,
-                                purity = itemPurity,
+                                netGoldWeight = netWeight,
+                                purity = if (draft.metalType == "GOLD") 24 else 1000,
                                 metalType = draft.metalType,
-                                valuationRatePerGram = configuredRate?.toPlainString(),
+                                valuationRatePerGram = rate?.toPlainString(),
                                 valuationPercentage = valuationPercent.toPlainString(),
-                                calculatedValuePaise = valuation?.calculatedValuePaise,
-                                manualAdjustmentPaise = valuation?.manualAdjustmentPaise,
-                                acceptedValuePaise = acceptedValuePaise,
+                                calculatedValuePaise = valuation.marketValuePaise,
+                                manualAdjustmentPaise = 0L,
+                                acceptedValuePaise = valuation.marketValuePaise,
                                 valuationDateEpoch = System.currentTimeMillis(),
-                                manualAdjustmentReason = when {
-                                    valuation != null && adjustment.signum() != 0 ->
-                                        draft.adjustmentReason.trim()
-                                    valuation == null -> "Manual accepted valuation"
-                                    else -> null
-                                },
+                                purityPercentage = purityPercent.stripTrailingZeros().toPlainString(),
+                                eligibleValuePaise = valuation.eligibleAmountPaise,
                             )
                         }
                     }
                     if (items.size != jewelleryDrafts.size) {
-                        error = "Check each item: details, valid metal purity, valuation and any adjustment reason are required."
+                        error = "Check each item: net weight, details, 0–100% purity, today's confirmed rate and eligibility are required."
+                        return@TextButton
+                    }
+                    val principalPaise = principal.toBigDecimalOrNull()
+                        ?.setScale(2, java.math.RoundingMode.HALF_UP)
+                        ?.movePointRight(2)
+                        ?.let { runCatching { it.longValueExact() }.getOrNull() }
+                    if (principalPaise == null || principalPaise <= 0L) {
+                        error = "Enter a positive actual loan amount."
+                        return@TextButton
+                    }
+                    if (principalPaise > totalEligiblePaise &&
+                        (!eligibilityOverrideConfirmed || eligibilityOverrideReason.isBlank())
+                    ) {
+                        error = "Confirm the eligibility override and provide its reason."
                         return@TextButton
                     }
                     val disbursement = System.currentTimeMillis()
@@ -1287,18 +1304,29 @@ private fun CreateLoanDialog(
                         try {
                             val itemAttachments = withContext(Dispatchers.IO) {
                                 jewelleryDrafts.mapIndexed { index, draft ->
-                                    val photo = draft.photoUri ?: return@mapIndexed emptyList()
-                                    val mimeType = context.contentResolver.getType(photo) ?: "image/jpeg"
-                                    listOf(
+                                    val galleryPhotos = draft.photoUris.mapIndexed { photoIndex, photo ->
                                         LoanItemAttachmentDraft(
-                                            displayName = "Pledged item ${index + 1} photo",
-                                            mimeType = mimeType,
+                                            displayName = "Pledged item ${index + 1} photo ${photoIndex + 1}",
+                                            mimeType = context.contentResolver.getType(photo) ?: "image/jpeg",
                                             content = readAttachment(context, photo),
                                         )
-                                    )
+                                    }
+                                    val capturedPhotos = draft.capturedPhotos.mapIndexed { photoIndex, bytes ->
+                                        LoanItemAttachmentDraft(
+                                            displayName = "Pledged item ${index + 1} camera photo ${photoIndex + 1}.jpg",
+                                            mimeType = "image/jpeg",
+                                            content = bytes,
+                                        )
+                                    }
+                                    galleryPhotos + capturedPhotos
                                 }
                             }
-                            repository.createLoan(loan, items, itemAttachments)
+                            repository.createLoan(
+                                loan,
+                                items,
+                                itemAttachments,
+                                eligibilityOverrideReason.takeIf { principalPaise > totalEligiblePaise },
+                            )
                             onSaved()
                         } catch (e: Exception) {
                             error = e.message ?: "Loan could not be saved."
@@ -1332,90 +1360,6 @@ private fun CreateLoanDialog(
             )
         }
     }
-}
-
-@Composable
-private fun GoldRateDialog(
-    repository: AppRepository,
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit,
-) {
-    var purity by remember { mutableStateOf("24") }
-    var rate by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(LocalDate.now(ZoneOffset.UTC).toString()) }
-    var source by remember { mutableStateOf("Manual entry") }
-    var remarks by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Add historical gold rate") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    purity,
-                    { purity = it.filter(Char::isDigit).take(2) },
-                    label = { Text("Purity (K) *") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    rate,
-                    { rate = it },
-                    label = { Text("Rate per gram (₹) *") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    date,
-                    { date = it },
-                    label = { Text("Rate date (YYYY-MM-DD) *") },
-                    singleLine = true,
-                )
-                OutlinedTextField(source, { source = it }, label = { Text("Source") }, singleLine = true)
-                OutlinedTextField(remarks, { remarks = it }, label = { Text("Remarks") })
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (saving) CircularProgressIndicator()
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = !saving, onClick = {
-                val purityValue = purity.toIntOrNull()
-                val rateValue = rate.toDoubleOrNull()
-                val rateDate = runCatching { LocalDate.parse(date) }.getOrNull()
-                if (purityValue == null || rateValue == null || rateDate == null) {
-                    error = "Enter a valid purity, rate and ISO date (YYYY-MM-DD)."
-                    return@TextButton
-                }
-                saving = true
-                error = null
-                scope.launch {
-                    try {
-                        val epoch = rateDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-                        repository.addGoldRate(
-                            GoldRateEntity(
-                                dateEpoch = epoch,
-                                purity = purityValue,
-                                ratePerGram = rateValue,
-                                source = source.trim().ifBlank { null },
-                                remarks = remarks.trim().ifBlank { null },
-                                updatedAtEpoch = System.currentTimeMillis(),
-                            )
-                        )
-                        onSaved()
-                    } catch (e: Exception) {
-                        error = e.message ?: "Gold rate could not be saved."
-                        saving = false
-                    }
-                }
-            }) { Text("Save rate") }
-        },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 @Composable

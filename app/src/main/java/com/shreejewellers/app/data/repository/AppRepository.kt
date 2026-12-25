@@ -17,11 +17,21 @@ import com.shreejewellers.app.data.entity.AuditLogEntity
 import com.shreejewellers.app.data.entity.AppSettingEntity
 import com.shreejewellers.app.util.FinancialCalculator
 import com.shreejewellers.app.util.LoanBalance
+import com.shreejewellers.app.util.CurrentMarketJewelleryItem
+import com.shreejewellers.app.util.CurrentMarketLoanRiskCalculator
+import com.shreejewellers.app.util.CurrentMarketLoanRiskInput
+import com.shreejewellers.app.util.CurrentPureMetalRates
+import com.shreejewellers.app.util.JewelleryMetal
+import com.shreejewellers.app.util.LoanRiskLevel
+import com.shreejewellers.app.util.LoanRiskThresholds
+import com.shreejewellers.app.util.DailyRateConfirmationPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.math.BigDecimal
 import java.util.UUID
 import kotlin.math.pow
 
@@ -34,6 +44,7 @@ data class LoanItemAttachmentDraft(
 data class RiskAlertChange(
     val severity: String,
     val changed: Boolean,
+    val message: String? = null,
 )
 
 class AppRepository(context: Context) {
@@ -63,6 +74,53 @@ class AppRepository(context: Context) {
     suspend fun getAppSetting(key: String): String? =
         withContext(Dispatchers.IO) { db.settingsDao().readValue(key) }
 
+    suspend fun confirmTodayRates(goldRate: String, silverRate: String): Unit =
+        withContext(Dispatchers.IO) {
+            val date = LocalDate.now(ZoneId.systemDefault())
+            val normalizedRates = mapOf(
+                SETTING_GOLD_RATE_PER_GRAM to normalizeAppSetting(SETTING_GOLD_RATE_PER_GRAM, goldRate),
+                SETTING_SILVER_RATE_PER_GRAM to normalizeAppSetting(SETTING_SILVER_RATE_PER_GRAM, silverRate),
+            )
+            require(normalizedRates.values.all { it.toBigDecimal().signum() > 0 }) {
+                "Both confirmed metal rates must be greater than zero."
+            }
+            db.withTransaction {
+                val now = System.currentTimeMillis()
+                normalizedRates.forEach { (key, value) ->
+                    db.settingsDao().upsert(AppSettingEntity(key, value, now))
+                }
+                db.settingsDao().upsert(
+                    AppSettingEntity(SETTING_LAST_CONFIRMED_LOCAL_DATE, date.toString(), now)
+                )
+                db.auditLogDao().insert(
+                    AuditLogEntity(
+                        entityType = "RATE_CONFIRMATION",
+                        entityId = 0L,
+                        action = "DAILY_RATES_CONFIRMED",
+                        message = "Confirmed pure gold ₹${normalizedRates.getValue(SETTING_GOLD_RATE_PER_GRAM)}/g " +
+                            "and silver ₹${normalizedRates.getValue(SETTING_SILVER_RATE_PER_GRAM)}/g for $date.",
+                        createdAtEpoch = now,
+                    )
+                )
+            }
+        }
+
+    suspend fun rateConfirmationHistory(): List<AuditLogEntity> =
+        withContext(Dispatchers.IO) { db.auditLogDao().rateConfirmationHistory() }
+
+    suspend fun requireRatesConfirmedForToday(): Unit = withContext(Dispatchers.IO) {
+        val enabled = db.settingsDao().readValue(SETTING_REQUIRE_DAILY_RATE_CONFIRMATION) != "false"
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val lastConfirmed = db.settingsDao().readValue(SETTING_LAST_CONFIRMED_LOCAL_DATE)
+        check(!DailyRateConfirmationPolicy.requiresConfirmation(enabled, lastConfirmed, today)) {
+            "Confirm today's gold and silver rates before creating or disbursing a loan."
+        }
+        check(
+            (db.settingsDao().readValue(SETTING_GOLD_RATE_PER_GRAM)?.toBigDecimalOrNull()?.signum() ?: 0) > 0 &&
+                (db.settingsDao().readValue(SETTING_SILVER_RATE_PER_GRAM)?.toBigDecimalOrNull()?.signum() ?: 0) > 0
+        ) { "Configure and confirm positive gold and silver rates before proceeding." }
+    }
+
     suspend fun saveAppSetting(key: String, value: String): Unit =
         saveAppSettings(mapOf(key to value))
 
@@ -86,17 +144,35 @@ class AppRepository(context: Context) {
         }
         val yellowThreshold = normalized[SETTING_YELLOW_ALERT_PERCENT]?.toBigDecimalOrNull()
         val redThreshold = normalized[SETTING_RED_ALERT_PERCENT]?.toBigDecimalOrNull()
+        val criticalThreshold = normalized[SETTING_CRITICAL_ALERT_PERCENT]?.toBigDecimalOrNull()
         if (yellowThreshold != null && redThreshold != null) {
             require(yellowThreshold <= redThreshold) {
                 "The early-warning threshold must not exceed the high-risk threshold."
             }
         }
+        if (redThreshold != null && criticalThreshold != null) {
+            require(redThreshold <= criticalThreshold) {
+                "The critical threshold must not be below the high-risk threshold."
+            }
+        }
         db.withTransaction {
             val now = System.currentTimeMillis()
             normalized.forEach { (key, value) ->
+                val oldValue = db.settingsDao().readValue(key)
                 db.settingsDao().upsert(
                     AppSettingEntity(key = key, value = value, updatedAtEpoch = now)
                 )
+                if (oldValue != value && key in FINANCIAL_SETTING_KEYS) {
+                    db.auditLogDao().insert(
+                        AuditLogEntity(
+                            entityType = "FINANCIAL_SETTING",
+                            entityId = 0L,
+                            action = "SETTING_CHANGED",
+                            message = "$key changed from ${oldValue ?: "unset"} to $value.",
+                            createdAtEpoch = now,
+                        )
+                    )
+                }
             }
         }
     }
@@ -151,6 +227,23 @@ class AppRepository(context: Context) {
                 }
                 percent.stripTrailingZeros().toPlainString()
             }
+            SETTING_CRITICAL_ALERT_PERCENT -> {
+                val percent = value.toBigDecimalOrNull()
+                    ?: throw IllegalArgumentException("Enter a valid critical exposure percentage.")
+                require(percent >= BigDecimal.ZERO && percent <= BigDecimal("1000")) {
+                    "Critical exposure percentage must be between 0 and 1000."
+                }
+                percent.stripTrailingZeros().toPlainString()
+            }
+            SETTING_REQUIRE_DAILY_RATE_CONFIRMATION, SETTING_AUTOMATIC_SMS_ENABLED ->
+                value.takeIf { it == "true" || it == "false" }
+                    ?: throw IllegalArgumentException("Choose on or off.")
+            SETTING_LOCAL_RISK_NOTIFICATIONS_ENABLED ->
+                value.takeIf { it == "true" || it == "false" }
+                    ?: throw IllegalArgumentException("Choose whether local risk notifications are enabled.")
+            SETTING_REMINDER_FREQUENCY ->
+                value.takeIf { it in REMINDER_FREQUENCIES }
+                    ?: throw IllegalArgumentException("Choose a supported reminder frequency.")
             SETTING_AUTOMATIC_VALUATION -> value.takeIf { it == "true" || it == "false" }
                 ?: throw IllegalArgumentException("Choose whether automatic valuation is enabled.")
             else -> throw IllegalArgumentException("Unsupported application setting.")
@@ -261,33 +354,31 @@ class AppRepository(context: Context) {
             val item = checkNotNull(db.jewelleryItemDao().findById(itemId)) {
                 "Jewellery item not found."
             }
-            val adjustment = item.manualAdjustmentPaise?.let { java.math.BigDecimal.valueOf(it, 2) }
-                ?: java.math.BigDecimal.ZERO
-            val valuation = com.shreejewellers.app.util.JewelleryValuationCalculator.calculate(
-                metalType = item.metalType,
+            val purityPercent = item.purityPercentage?.toBigDecimalOrNull()
+                ?: com.shreejewellers.app.util.JewelleryValuationCalculator
+                    .legacyPurityPercentage(item.metalType, item.purity)
+            val valuation = com.shreejewellers.app.util.JewelleryValuationCalculator.calculateMarketValue(
                 netWeightGrams = java.math.BigDecimal.valueOf(item.netGoldWeight),
-                purity = item.purity,
-                ratePerGram = ratePerGram,
-                maximumValuationPercent = maximumValuationPercent,
-                manualAdjustment = adjustment,
+                purityPercent = purityPercent,
+                pureMetalRatePerGram = ratePerGram,
+                eligibilityPercent = maximumValuationPercent,
             )
             val now = System.currentTimeMillis()
             db.jewelleryItemDao().update(
                 item.copy(
-                    valuationRatePerGram = ratePerGram.stripTrailingZeros().toPlainString(),
-                    valuationPercentage = maximumValuationPercent.stripTrailingZeros().toPlainString(),
-                    calculatedValuePaise = valuation.calculatedValuePaise,
-                    manualAdjustmentPaise = valuation.manualAdjustmentPaise,
-                    acceptedValuePaise = valuation.acceptedValuePaise,
-                    valuationDateEpoch = now,
+                    currentMarketValuePaise = valuation.marketValuePaise,
+                    currentEligibleValuePaise = valuation.eligibleAmountPaise,
+                    currentRatePerGram = ratePerGram.stripTrailingZeros().toPlainString(),
+                    currentValuationDateEpoch = now,
                 )
             )
             db.auditLogDao().insert(
                 AuditLogEntity(
                     entityType = "JEWELLERY_ITEM",
                     entityId = itemId,
-                    action = "REVALUED",
-                    message = "Revalued ${item.metalType.lowercase()} item ${item.description}; accepted amount ₹${valuation.acceptedValue}.",
+                    action = "CURRENT_VALUATION_UPDATED",
+                    message = "Updated current market valuation for ${item.metalType.lowercase()} item " +
+                        "${item.description} to ₹${valuation.marketValue}; original valuation snapshot retained.",
                     createdAtEpoch = now,
                 )
             )
@@ -374,6 +465,7 @@ class AppRepository(context: Context) {
         mimeType: String,
         content: ByteArray,
     ): Long = withContext(Dispatchers.IO) {
+        requireRatesConfirmedForToday()
         require((customerId == null) xor (jewelleryItemId == null)) {
             "Choose exactly one customer or jewellery item for this attachment."
         }
@@ -453,6 +545,7 @@ class AppRepository(context: Context) {
     }
 
     suspend fun createLoan(loan: LoanEntity): Long = withContext(Dispatchers.IO) {
+        requireRatesConfirmedForToday()
         require(loan.principalAmount.isFinite() && loan.principalAmount > 0.0) {
             "Principal must be greater than zero."
         }
@@ -516,8 +609,10 @@ class AppRepository(context: Context) {
         loan: LoanEntity,
         jewelleryItems: List<JewelleryItemEntity>,
         itemAttachments: List<List<LoanItemAttachmentDraft>> = emptyList(),
+        eligibilityOverrideReason: String? = null,
     ): Long =
         withContext(Dispatchers.IO) {
+            requireRatesConfirmedForToday()
             require(loan.principalAmount.isFinite() && loan.principalAmount > 0.0) {
                 "Principal must be greater than zero."
             }
@@ -537,7 +632,11 @@ class AppRepository(context: Context) {
                     "Net gold weight must be greater than zero."
                 }
                 require(
-                    if (jewelleryItem.metalType == "GOLD") {
+                    if (jewelleryItem.purityPercentage != null) {
+                        jewelleryItem.purityPercentage.toBigDecimalOrNull()?.let {
+                            it > java.math.BigDecimal.ZERO && it <= java.math.BigDecimal("100")
+                        } == true
+                    } else if (jewelleryItem.metalType == "GOLD") {
                         jewelleryItem.purity in 1..24
                     } else {
                         jewelleryItem.metalType == "SILVER" && jewelleryItem.purity in 1..1000
@@ -551,6 +650,18 @@ class AppRepository(context: Context) {
             val principalDecimal = java.math.BigDecimal.valueOf(loan.principalAmount)
                 .setScale(2, java.math.RoundingMode.HALF_UP)
             require(principalDecimal.signum() > 0) { "Principal must be at least ₹0.01." }
+            val eligibleTotalPaise = jewelleryItems.sumOf {
+                it.eligibleValuePaise ?: it.acceptedValuePaise ?: 0L
+            }
+            val principalPaise = toPaise(principalDecimal)
+            require(eligibleTotalPaise > 0L) {
+                "A positive eligible loan amount is required before creating this loan."
+            }
+            if (principalPaise > eligibleTotalPaise) {
+                require(!eligibilityOverrideReason.isNullOrBlank()) {
+                    "Principal exceeds jewellery eligibility. Provide an override reason."
+                }
+            }
             require(loan.disbursementDateEpoch <= loan.maturityDateEpoch) {
                 "Maturity date must not precede the disbursement date."
             }
@@ -629,6 +740,19 @@ class AppRepository(context: Context) {
                         createdAtEpoch = System.currentTimeMillis(),
                     )
                 )
+                if (principalPaise > eligibleTotalPaise) {
+                    db.auditLogDao().insert(
+                        AuditLogEntity(
+                            entityType = "LOAN",
+                            entityId = loanId,
+                            action = "ELIGIBILITY_OVERRIDE",
+                            message = "Principal ₹${principalDecimal} exceeds eligible amount " +
+                                "₹${java.math.BigDecimal.valueOf(eligibleTotalPaise, 2)}. Reason: " +
+                                eligibilityOverrideReason!!.trim(),
+                            createdAtEpoch = System.currentTimeMillis(),
+                        )
+                    )
+                }
                 loanId
             }
         }
@@ -922,39 +1046,96 @@ class AppRepository(context: Context) {
             balanceFor(loan, db.transactionDao().getForLoan(loanId), asOfEpochMillis)
         }
 
+    suspend fun currentLoanRisk(
+        loanId: Long,
+        asOfEpochMillis: Long = System.currentTimeMillis(),
+    ): com.shreejewellers.app.util.CurrentMarketLoanRiskResult = withContext(Dispatchers.IO) {
+        val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
+        if (loan.status != "ACTIVE" || loan.isArchived) {
+            return@withContext com.shreejewellers.app.util.CurrentMarketLoanRiskResult(
+                level = LoanRiskLevel.NORMAL,
+                reasons = emptyList(),
+                valuationRequired = false,
+                currentMarketValuePaise = null,
+                totalExposurePaise = 0L,
+                exposurePercent = null,
+            )
+        }
+        val now = maxOf(asOfEpochMillis, loan.disbursementDateEpoch)
+        val balance = balanceFor(loan, db.transactionDao().getForLoan(loanId), now)
+        calculateCurrentMarketRisk(loan, db.jewelleryItemDao().getForLoan(loanId), balance, now)
+    }
+
+    private suspend fun calculateCurrentMarketRisk(
+        loan: LoanEntity,
+        items: List<JewelleryItemEntity>,
+        balance: LoanBalance,
+        asOfEpochMillis: Long,
+    ): com.shreejewellers.app.util.CurrentMarketLoanRiskResult {
+        val currentItems = runCatching {
+            items.map { item ->
+                CurrentMarketJewelleryItem(
+                    metal = if (item.metalType == "GOLD") JewelleryMetal.GOLD else JewelleryMetal.SILVER,
+                    netWeightGrams = java.math.BigDecimal.valueOf(item.netGoldWeight),
+                    purityPercent = item.purityPercentage?.toBigDecimalOrNull()
+                        ?: com.shreejewellers.app.util.JewelleryValuationCalculator
+                            .legacyPurityPercentage(item.metalType, item.purity),
+                )
+            }
+        }.getOrNull().orEmpty()
+        suspend fun settingDecimal(key: String, default: String) =
+            db.settingsDao().readValue(key)?.toBigDecimalOrNull() ?: java.math.BigDecimal(default)
+        val localToday = java.time.Instant.ofEpochMilli(asOfEpochMillis)
+            .atZone(ZoneId.systemDefault()).toLocalDate()
+        val ratesConfirmed = !DailyRateConfirmationPolicy.requiresConfirmation(
+            enabled = db.settingsDao().readValue(SETTING_REQUIRE_DAILY_RATE_CONFIRMATION) != "false",
+            lastConfirmedLocalDate = db.settingsDao().readValue(SETTING_LAST_CONFIRMED_LOCAL_DATE),
+            today = localToday,
+        )
+        return CurrentMarketLoanRiskCalculator.evaluate(
+            CurrentMarketLoanRiskInput(
+                items = currentItems,
+                rates = CurrentPureMetalRates(
+                    goldPerGram = if (ratesConfirmed) {
+                        db.settingsDao().readValue(SETTING_GOLD_RATE_PER_GRAM)?.toBigDecimalOrNull()
+                    } else null,
+                    silverPerGram = if (ratesConfirmed) {
+                        db.settingsDao().readValue(SETTING_SILVER_RATE_PER_GRAM)?.toBigDecimalOrNull()
+                    } else null,
+                ),
+                remainingPrincipalPaise = toPaise(balance.principalOutstanding),
+                accruedUnpaidInterestPaise = toPaise(balance.unpaidInterest),
+                maturityDate = java.time.Instant.ofEpochMilli(loan.maturityDateEpoch)
+                    .atZone(ZoneId.systemDefault()).toLocalDate(),
+                asOfDate = localToday,
+                thresholds = LoanRiskThresholds(
+                    yellowPercent = settingDecimal(SETTING_YELLOW_ALERT_PERCENT, DEFAULT_YELLOW_ALERT_PERCENT),
+                    redPercent = settingDecimal(SETTING_RED_ALERT_PERCENT, DEFAULT_RED_ALERT_PERCENT),
+                    criticalPercent = settingDecimal(SETTING_CRITICAL_ALERT_PERCENT, DEFAULT_CRITICAL_ALERT_PERCENT),
+                ),
+            )
+        )
+    }
+
     suspend fun evaluateAndRecordRiskAlert(loanId: Long): RiskAlertChange =
         withContext(Dispatchers.IO) {
             db.withTransaction {
                 val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
-                val severity = if (loan.status != "ACTIVE" || loan.isArchived) {
-                    "NONE"
-                } else {
+                val risk = if (loan.status != "ACTIVE" || loan.isArchived) null else {
+                    val now = System.currentTimeMillis()
                     val items = db.jewelleryItemDao().getForLoan(loanId)
-                    val values = items.mapNotNull { it.acceptedValuePaise }
-                    if (items.isEmpty() || values.size != items.size || values.any { it <= 0L }) {
-                        "MISSING_VALUATION"
-                    } else {
-                        val balance = balanceFor(
-                            loan,
-                            db.transactionDao().getForLoan(loanId),
-                            System.currentTimeMillis(),
-                        )
-                        val collateral = java.math.BigDecimal.valueOf(values.sum(), 2)
-                        val exposurePercent = balance.totalExposure
-                            .multiply(java.math.BigDecimal("100"))
-                            .divide(collateral, 2, java.math.RoundingMode.HALF_UP)
-                        val red = db.settingsDao().readValue(SETTING_RED_ALERT_PERCENT)
-                            ?.toBigDecimalOrNull()
-                            ?: java.math.BigDecimal(DEFAULT_RED_ALERT_PERCENT)
-                        val yellow = db.settingsDao().readValue(SETTING_YELLOW_ALERT_PERCENT)
-                            ?.toBigDecimalOrNull()
-                            ?: java.math.BigDecimal(DEFAULT_YELLOW_ALERT_PERCENT)
-                        when {
-                            exposurePercent >= red -> "RED"
-                            exposurePercent >= yellow -> "YELLOW"
-                            else -> "NONE"
-                        }
-                    }
+                    val balance = balanceFor(loan, db.transactionDao().getForLoan(loanId), now)
+                    calculateCurrentMarketRisk(loan, items, balance, now)
+                }
+                val severity = when (risk?.level) {
+                    LoanRiskLevel.YELLOW -> "YELLOW"
+                    LoanRiskLevel.RED -> "RED"
+                    LoanRiskLevel.CRITICAL -> "CRITICAL"
+                    LoanRiskLevel.VALUATION_REQUIRED -> "MISSING_VALUATION"
+                    LoanRiskLevel.NORMAL, null -> "NONE"
+                }
+                val reasonMessage = risk?.reasons?.joinToString(", ") {
+                    it.name.lowercase().replace('_', ' ')
                 }
                 val stateKey = "risk_alert_state_$loanId"
                 val previous = db.settingsDao().readValue(stateKey)
@@ -967,7 +1148,17 @@ class AppRepository(context: Context) {
                         )
                     )
                 }
-                RiskAlertChange(severity, previous != severity)
+                RiskAlertChange(
+                    severity = severity,
+                    changed = previous != severity,
+                    message = buildString {
+                        append("Loan ${loan.loanCode}: ${reasonMessage ?: "no active alert"}.")
+                        risk?.exposurePercent?.let { append(" Exposure ${it.stripTrailingZeros().toPlainString()}%.") }
+                        risk?.currentMarketValuePaise?.let {
+                            append(" Current jewellery market value ₹${java.math.BigDecimal.valueOf(it, 2)}.")
+                        }
+                    },
+                )
             }
         }
 
@@ -1020,6 +1211,12 @@ class AppRepository(context: Context) {
         const val SETTING_AUTOMATIC_VALUATION = "automatic_valuation_enabled"
         const val SETTING_RED_ALERT_PERCENT = "red_alert_percent"
         const val SETTING_YELLOW_ALERT_PERCENT = "yellow_alert_percent"
+        const val SETTING_CRITICAL_ALERT_PERCENT = "critical_alert_percent"
+        const val SETTING_REQUIRE_DAILY_RATE_CONFIRMATION = "require_daily_rate_confirmation"
+        const val SETTING_LAST_CONFIRMED_LOCAL_DATE = "last_confirmed_local_date"
+        const val SETTING_AUTOMATIC_SMS_ENABLED = "automatic_sms_enabled"
+        const val SETTING_LOCAL_RISK_NOTIFICATIONS_ENABLED = "local_risk_notifications_enabled"
+        const val SETTING_REMINDER_FREQUENCY = "reminder_frequency"
         const val DEFAULT_BUSINESS_NAME = "Shree Jewellers"
         const val DEFAULT_SMS_TEMPLATE =
             "Hello {customerName}, this is a payment reminder from {storeName}. Please contact us when convenient."
@@ -1030,6 +1227,22 @@ class AppRepository(context: Context) {
         const val DEFAULT_SILVER_VALUATION_PERCENT = "75"
         const val DEFAULT_RED_ALERT_PERCENT = "90"
         const val DEFAULT_YELLOW_ALERT_PERCENT = "75"
+        const val DEFAULT_CRITICAL_ALERT_PERCENT = "100"
+        const val DEFAULT_REQUIRE_DAILY_RATE_CONFIRMATION = "true"
+        const val DEFAULT_AUTOMATIC_SMS_ENABLED = "false"
+        const val DEFAULT_LOCAL_RISK_NOTIFICATIONS_ENABLED = "true"
+        const val DEFAULT_REMINDER_FREQUENCY = "DAILY"
+        private val REMINDER_FREQUENCIES = setOf("DAILY", "WEEKLY")
+        private val FINANCIAL_SETTING_KEYS = setOf(
+            SETTING_DEFAULT_MONTHLY_RATE,
+            SETTING_GOLD_RATE_PER_GRAM,
+            SETTING_SILVER_RATE_PER_GRAM,
+            SETTING_GOLD_VALUATION_PERCENT,
+            SETTING_SILVER_VALUATION_PERCENT,
+            SETTING_YELLOW_ALERT_PERCENT,
+            SETTING_RED_ALERT_PERCENT,
+            SETTING_CRITICAL_ALERT_PERCENT,
+        )
         private val COLOR_PALETTES = setOf("emerald", "navy", "plum", "terracotta", "white", "black", "custom")
         private val THEME_MODES = setOf("SYSTEM", "LIGHT", "DARK")
         private val CUSTOM_COLOR_PATTERN = Regex("^#[0-9A-Fa-f]{6}$")
@@ -1053,6 +1266,11 @@ class AppRepository(context: Context) {
             SETTING_AUTOMATIC_VALUATION,
             SETTING_RED_ALERT_PERCENT,
             SETTING_YELLOW_ALERT_PERCENT,
+            SETTING_CRITICAL_ALERT_PERCENT,
+            SETTING_REQUIRE_DAILY_RATE_CONFIRMATION,
+            SETTING_AUTOMATIC_SMS_ENABLED,
+            SETTING_LOCAL_RISK_NOTIFICATIONS_ENABLED,
+            SETTING_REMINDER_FREQUENCY,
         )
         private fun messageConsentKey(customerId: Long) = "customer_message_consent_$customerId"
 

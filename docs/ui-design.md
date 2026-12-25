@@ -37,13 +37,13 @@ The current data layer is local Room/SQLCipher. Search/filter/sort is applied to
 
 The loan form lets staff select an existing customer or add one inline. A new customer can be saved and selected without navigating away from the loan form. Customer photos and documents can be attached from the same flow.
 
-Staff enter loan terms and one or more pledged gold or silver items. Each item can have one selected image (up to 10 MB), stored as an attachment in the encrypted local database. Gold and silver use separate configured rates and purity scales; automatic values can be adjusted with a recorded reason, or entered manually if no rate is configured. The unique loan reference and valuation snapshot are saved with the application.
+After authentication, staff confirm pure gold and silver rates once per local date. The loan form accepts purity as a percentage (not karat/per-mille input), net weight, and one or more photos per item. Customer photos, Aadhaar front/back, and other images/PDFs are stored in the encrypted local database. The item market value and its eligible loan amount are displayed separately. Actual principal is prefilled from total eligibility; exceeding it requires a confirmed override and audit reason.
 
 New applications enter **Pending approval** and do not create a disbursement transaction. An operator approves the case, then explicitly confirms the disbursement method; only then does the loan become **Active** and start accruing interest. New loans use simple interest at a fixed 30-day-month rate; existing loans retain their stored calculation method.
 
 ## Loan cards and records
 
-Loan details show the reference, customer, status, principal, outstanding balance, accrued interest, maturity, item records, and available valuation/risk information. Staff can explicitly revalue an item using current configured rates. Payments are applied to accrued interest first and then principal; the ledger keeps separate allocation entries with paise amounts. Settlement requires explicit confirmation that pledged jewellery has been released. Eligible payment entries can be reversed with a mandatory reason. PDF receipts are exported from the corresponding loan transaction.
+Loan details show the reference, customer, status, principal, outstanding balance, accrued interest, maturity, item records, and current risk information. Risk uses current confirmed market rates and market value—not eligible loan value—and does not overwrite the original valuation snapshot. Payments are applied to accrued interest first and then principal; the ledger keeps separate allocation entries with paise amounts. Settlement requires explicit confirmation that pledged jewellery has been released. Eligible payment entries can be reversed with a mandatory reason. PDF receipts are exported from the corresponding loan transaction.
 
 ## Settings and branding
 
@@ -52,7 +52,7 @@ Settings allow the operator to:
 - Change the business name used in the app header, unlock prompt, local reminder notification title, and PDF receipts/reports.
 - Choose Emerald, Navy, Plum, Terracotta, White, Black, or Custom palettes; select System, Light, or Dark appearance.
 - Configure six custom hex colors, with text contrast validation against the background and card colors.
-- Set the default monthly interest rate, gold/silver rate and valuation percentages, automatic valuation, and yellow/red exposure thresholds.
+- Set pure-metal rates through daily confirmation, gold/silver eligibility percentages, interest, yellow/red/critical exposure thresholds, reminder frequency, and daily-confirmation policy.
 - Edit separate default SMS and WhatsApp reminder templates. Supported placeholders are `{customerName}` and `{storeName}`.
 
 The chosen business name does not change the Android launcher label, which is declared in the app manifest.
@@ -65,4 +65,4 @@ No customer fingerprint is collected or stored. Android biometrics, when enabled
 
 ## Persistence
 
-Branding, palette, appearance, valuation, and reminder-template values are rows in `application_settings`. Room schema version 6 adds jewellery valuation snapshots and integer paise columns for loan principal and transactions. Migrations backfill existing financial values and preserve existing records.
+Branding, palette, appearance, centralized financial settings, and reminder-template values are rows in `application_settings`. Room schema version 7 adds percentage-purity, eligibility, and current valuation fields while preserving prior purity, money, and accepted-value snapshots. Existing attachment bytes remain encrypted database BLOBs.

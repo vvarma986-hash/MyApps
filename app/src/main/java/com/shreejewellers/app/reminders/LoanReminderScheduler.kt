@@ -3,6 +3,7 @@ package com.shreejewellers.app.reminders
 import android.content.Context
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -18,17 +19,17 @@ class LoanReminderScheduler(context: Context) {
     private val appContext = context.applicationContext
     private val workManager = WorkManager.getInstance(appContext)
 
-    fun reconcile(loans: List<LoanEntity>) {
+    fun reconcile(loans: List<LoanEntity>, reminderFrequency: String = "DAILY") {
         loans.forEach { loan ->
             if (loan.status == "ACTIVE" && !loan.isArchived) {
-                schedule(loan.loanId, loan.maturityDateEpoch)
+                schedule(loan.loanId, loan.maturityDateEpoch, reminderFrequency)
             } else {
                 cancel(loan.loanId)
             }
         }
     }
 
-    fun schedule(loanId: Long, maturityEpoch: Long) {
+    fun schedule(loanId: Long, maturityEpoch: Long, reminderFrequency: String = "DAILY") {
         cancel(loanId)
         val maturityDate = Instant.ofEpochMilli(maturityEpoch).atZone(ZoneOffset.UTC).toLocalDate()
         scheduleOneTime(loanId, "7-day", maturityDate.minusDays(7))
@@ -38,7 +39,8 @@ class LoanReminderScheduler(context: Context) {
         val overdueDate = maturityDate.plusDays(1)
         val overdueStart = reminderTime(overdueDate)
         val delay = (overdueStart - System.currentTimeMillis()).coerceAtLeast(0L)
-        val request = PeriodicWorkRequestBuilder<LoanReminderWorker>(24, TimeUnit.HOURS)
+        val overdueIntervalDays = if (reminderFrequency == "WEEKLY") 7L else 1L
+        val request = PeriodicWorkRequestBuilder<LoanReminderWorker>(overdueIntervalDays, TimeUnit.DAYS)
             .setInitialDelay(delay, TimeUnit.MILLISECONDS)
             .setInputData(workDataOf(LoanReminderWorker.KEY_LOAN_ID to loanId, LoanReminderWorker.KEY_TYPE to "overdue"))
             .addTag(tag(loanId))
@@ -53,6 +55,18 @@ class LoanReminderScheduler(context: Context) {
 
     fun cancel(loanId: Long) {
         workManager.cancelAllWorkByTag(tag(loanId))
+    }
+
+    fun requestRiskCheck(loanId: Long) {
+        val request = OneTimeWorkRequestBuilder<LoanRiskAlertWorker>()
+            .setInputData(workDataOf(LoanReminderWorker.KEY_LOAN_ID to loanId))
+            .addTag(tag(loanId))
+            .build()
+        workManager.enqueueUniqueWork(
+            "loan-risk-alert-now-$loanId",
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
     }
 
     private fun scheduleOneTime(loanId: Long, type: String, date: LocalDate) {

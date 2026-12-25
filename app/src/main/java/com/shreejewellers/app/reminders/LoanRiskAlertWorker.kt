@@ -34,6 +34,12 @@ class LoanRiskAlertWorker(
         if (!notifications.areNotificationsEnabled()) return Result.success()
 
         val repository = AppRepository(applicationContext)
+        if (
+            repository.getAppSetting(AppRepository.SETTING_LOCAL_RISK_NOTIFICATIONS_ENABLED) == "false"
+        ) {
+            notifications.cancel(loanId.hashCode())
+            return Result.success()
+        }
         val update = repository.evaluateAndRecordRiskAlert(loanId)
         val notificationId = loanId.hashCode()
         if (!update.changed || update.severity == "NONE") {
@@ -45,7 +51,10 @@ class LoanRiskAlertWorker(
         val businessName = repository.getAppSetting(AppRepository.SETTING_BUSINESS_NAME)
             ?.takeIf(String::isNotBlank) ?: AppRepository.DEFAULT_BUSINESS_NAME
         val message = when (update.severity) {
-            "RED" -> "Loan ${loan.loanCode} has reached the configured high-risk exposure threshold."
+            "CRITICAL" -> update.message
+                ?: "Loan ${loan.loanCode} has reached critical exposure or the maturity date."
+            "RED" -> update.message
+                ?: "Loan ${loan.loanCode} has reached the configured high-risk exposure threshold."
             "YELLOW" -> "Loan ${loan.loanCode} has reached the configured early-warning threshold."
             else -> "Loan ${loan.loanCode} has no complete accepted jewellery valuation."
         }

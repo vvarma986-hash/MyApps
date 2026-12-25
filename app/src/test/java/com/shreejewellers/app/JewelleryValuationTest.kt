@@ -3,6 +3,7 @@ package com.shreejewellers.app
 import com.shreejewellers.app.util.JewelleryValuationCalculator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.fail
 import org.junit.Test
 import java.math.BigDecimal
 
@@ -50,5 +51,46 @@ class JewelleryValuationTest {
     @Test
     fun missingOrZeroValuationDoesNotProduceRiskPercentage() {
         assertNull(JewelleryValuationCalculator.riskPercentage(BigDecimal("100"), BigDecimal.ZERO))
+    }
+
+    @Test
+    fun percentagePuritySeparatesMarketValueFromEligibility() {
+        val result = JewelleryValuationCalculator.calculateMarketValue(
+            netWeightGrams = BigDecimal("10"),
+            purityPercent = BigDecimal("91.6"),
+            pureMetalRatePerGram = BigDecimal("10000"),
+            eligibilityPercent = BigDecimal("75"),
+        )
+        assertEquals(9_160_000L, result.marketValuePaise)
+        assertEquals(6_870_000L, result.eligibleAmountPaise)
+    }
+
+    @Test
+    fun percentagePurityRejectsZeroAndValuesAboveOneHundred() {
+        listOf(BigDecimal.ZERO, BigDecimal("100.01")).forEach { purity ->
+            try {
+                JewelleryValuationCalculator.calculateMarketValue(
+                    netWeightGrams = BigDecimal("1"),
+                    purityPercent = purity,
+                    pureMetalRatePerGram = BigDecimal("100"),
+                    eligibilityPercent = BigDecimal("75"),
+                )
+                fail("Expected invalid purity $purity to be rejected.")
+            } catch (_: IllegalArgumentException) {
+                // Expected validation failure.
+            }
+        }
+    }
+
+    @Test
+    fun legacyPurityDisplaysAsPercentageWithoutChangingStoredScale() {
+        assertEquals(
+            BigDecimal("91.6667"),
+            JewelleryValuationCalculator.legacyPurityPercentage("GOLD", 22),
+        )
+        assertEquals(
+            BigDecimal("92.5"),
+            JewelleryValuationCalculator.legacyPurityPercentage("SILVER", 925),
+        )
     }
 }

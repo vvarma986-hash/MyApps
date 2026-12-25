@@ -6,7 +6,9 @@ This guide describes the current offline-first prototype. Records are stored loc
 
 The top bar displays the business name from Settings. Open the hamburger menu to reach Home, loan registration, customers, loan cases, payments, due reminders, reports, receipts, jewellery, backup, settings, help, or about. The prominent **Register new loan** action opens the loan form.
 
-Home has nine feature shortcuts and a Business Overview showing outstanding principal, unpaid interest, active loans, overdue loans, red-alert loans, loans maturing today, today's collections, and total active exposure. Cards open the corresponding shared workflow. The app currently reuses its Loans screen for payment, due, receipt, and jewellery shortcuts; these are not separate transaction or item libraries yet.
+Home has nine feature shortcuts and a Business Overview showing outstanding principal, unpaid interest, active loans, overdue loans, risk alerts, loans maturing today, today's collections, and total active exposure. Current Red/Critical, maturity, Yellow, and missing-valuation cases are shown above the shortcuts, sorted by severity. Selecting an alert opens that loan case.
+
+At the first app opening after authentication on each local calendar day, confirm today's pure gold and silver rates. New loans and live risk calculations use the confirmed rates. If the date changes while the app remains open, confirmation is required before creating a loan.
 
 ## 2. Customers
 
@@ -19,15 +21,15 @@ Customers can be edited, archived, and restored without removing loan history. S
 
 ## 3. Apply, approve, and disburse a loan
 
-1. Choose **Register new loan**.
-2. Select a current customer or add one inline. Enter required customer information and attach customer documents if needed.
-3. Enter principal, the monthly rate, and term in days.
-4. Add one or more pledged items. Select **Gold** or **Silver**, enter description, pieces, gross weight, stones, deductions, and purity. Net weight is calculated.
-5. Configure the relevant per-gram rate and maximum valuation percentage in Settings. Automatic valuation shows calculated and accepted value; staff may record a manual adjustment with a reason. If a rate is unavailable or automatic valuation is disabled, enter the manual accepted value.
-6. Attach an item image if needed, review the valuation, and submit the application.
+1. Choose **Register new loan**. If today's rates have not been confirmed, confirm them first.
+2. Select a current customer or add one inline. Add a customer photograph, Aadhaar front/back image or PDF, and other documents as needed. Fingerprints are not collected.
+3. Enter the monthly rate and term in days. The principal field is prefilled from the total eligible amount and can be reduced.
+4. Add one or more pledged items. Select **Gold** or **Silver**, enter description, pieces, optional gross weight, mandatory net weight, and a direct purity percentage from greater than 0 through 100. Take photos or add multiple gallery photos.
+5. Review each item's **Jewellery Market Value** and **Eligible Loan Amount**. Mixed gold/silver items use their own confirmed rate and eligibility percentage. The loan's actual principal cannot exceed eligibility without explicitly confirming an override and recording its reason.
+6. Submit the application after reviewing the separate market and eligible amounts.
 7. The app assigns a unique loan reference and stores the loan as **Pending approval**; submission does not disburse funds.
 8. Open the loan case and choose **Approve**. After approval, choose **Disburse loan**, select the disbursement method, and confirm. The loan becomes **Active** and a disbursement ledger entry is recorded.
-9. From an active case, choose **Revalue** on an item to save a new valuation snapshot using current settings. Existing manual adjustments are retained; revaluation does not automatically happen in the background.
+9. From a case, view the current-market exposure calculated from remaining principal plus unpaid interest divided by current jewellery market value. Manual current valuation refreshes are stored separately and do not overwrite the original loan valuation snapshot.
 
 New loans use fixed-30-day-month simple interest: no interest accrues at zero days; the first positive accrual interval charges at least one 30-day month, and later intervals accrue proportionally on remaining principal without compounding. Older loans retain their stored calculation method. Confirm that these rules match the signed agreement.
 
@@ -35,7 +37,7 @@ New loans use fixed-30-day-month simple interest: no interest accrues at zero da
 
 The **Loan cases** screen searches loan reference, customer name, phone, and customer ID. Status chips include draft, pending approval, approved, active, red alert, due soon, overdue, and closed. **Filters · Sort** includes inclusive registration dates, minimum/maximum principal, and sort by newest/oldest, amount, customer name, or due date. Search and filtering use the local data on this device.
 
-The **Due & reminders** shortcut opens active cases due within seven days or already overdue. The **Red alert loans** overview card opens cases whose stored accepted valuation indicates exposure at or above the configured red threshold. A missing valuation is shown as incomplete on the loan detail page; dedicated missing-valuation alert handling remains incomplete.
+The **Due & reminders** shortcut opens active cases due within seven days or already overdue. The **Red alert loans** filter uses current confirmed rates and includes Red, Critical, and valuation-required active loans. Maturity date is an alert condition. Critical status takes precedence when exposure reaches or exceeds 100%; the detail card shows all applicable reasons.
 
 ## 5. Payments, settlement, and receipts
 
@@ -54,7 +56,8 @@ Open **Reports**, select the date range, load the ledger, and export CSV or PDF.
 ## 7. Settings
 
 - **Loan interest:** set the default monthly rate for new loans.
-- **Jewellery valuation:** set separate gold/silver rates and percentages, toggle automatic valuation, and set early-warning/high-risk thresholds.
+- **GOLD, SILVER, LOAN & RISK SETTINGS:** set gold/silver eligibility percentages (75% defaults), Yellow/Red/Critical thresholds (75/90/100 defaults), daily-rate confirmation, and overdue reminder frequency. Pure metal rates are confirmed in the daily prompt and rate changes are audited.
+- **Interest:** new loans use a default 3% per fixed 30-day month; the first month is a full month and later interest accrues daily on remaining principal. Existing loans retain their recorded method and rate.
 - **Appearance:** choose System, Light, or Dark; choose Emerald, Navy, Plum, Terracotta, White, Black, or Custom. Custom palettes accept six-digit hex colors and validate text contrast against the background and card.
 - **Business identity:** change the in-app business name. The Android launcher label is unchanged.
 - **Reminder templates:** edit SMS and WhatsApp defaults with `{customerName}` and `{storeName}` placeholders.
@@ -64,6 +67,6 @@ No customer's fingerprint is collected or stored. Android biometrics only unlock
 
 ## 8. Data and prototype limitations
 
-The database is local and encrypted. Schema migrations through version 6 preserve existing records and backfill paise values for principal and ledger transactions. Settings are stored as key/value entries. Device installation, notification behavior, file selection/viewing, PDF output, and backup recovery require real-device testing. The app does not provide cloud sync or automatic SMS/WhatsApp sending.
+The database is local and encrypted. Schema version 7 preserves historical purity, amounts, and valuation snapshots while adding percent-purity, eligibility, and current-valuation fields. Instrumentation tests compile but still require a device/emulator to execute. The app does not provide cloud sync or automatic SMS/WhatsApp sending; message drafts require customer consent and manual review.
 
 For layout details see the [UI design reference](ui-design.md) and [SVG mockup](../loan-app-ui-mockup.svg); for security constraints see [security status](security.md).

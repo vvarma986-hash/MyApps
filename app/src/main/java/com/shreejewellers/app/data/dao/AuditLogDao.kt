@@ -14,6 +14,12 @@ interface AuditLogDao {
     suspend fun latest(): List<AuditLogEntity>
 
     @Query(
+        "SELECT * FROM audit_logs WHERE entityType = 'RATE_CONFIRMATION' " +
+            "ORDER BY createdAtEpoch DESC LIMIT 50"
+    )
+    suspend fun rateConfirmationHistory(): List<AuditLogEntity>
+
+    @Query(
         "SELECT * FROM audit_logs WHERE entityType = 'CUSTOMER_MESSAGE' AND entityId = :customerId " +
             "ORDER BY createdAtEpoch DESC LIMIT 20"
     )

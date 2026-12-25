@@ -186,6 +186,7 @@ fun CustomersScreen() {
             title = "${customer.fullName} · photos and documents",
             customerId = customer.customerId,
             repository = repository,
+            customerWorkflow = true,
             onDismiss = { attachmentCustomer = null },
         )
     }

@@ -38,6 +38,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import com.shreejewellers.app.data.repository.AppRepository
 import com.shreejewellers.app.reminders.LoanReminderScheduler
 import com.shreejewellers.app.ui.screens.customers.CustomersScreen
@@ -46,17 +48,22 @@ import com.shreejewellers.app.ui.screens.loans.LoansScreen
 import com.shreejewellers.app.ui.screens.receipts.ReceiptsScreen
 import com.shreejewellers.app.ui.screens.reports.ReportsScreen
 import com.shreejewellers.app.ui.screens.settings.SettingsScreen
+import com.shreejewellers.app.ui.screens.settings.DailyRateConfirmationDialog
 import com.shreejewellers.app.ui.theme.LocalBusinessName
+import com.shreejewellers.app.util.DailyRateConfirmationPolicy
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.ZoneId
 
 private object AppRoutes {
     const val HOME = "dashboard"
     const val CUSTOMERS = "customers"
     const val LOANS = "loans"
     const val NEW_LOAN = "loans/new"
+    const val LOAN_DETAILS = "loan/{loanId}"
     const val PAYMENTS = "payments"
     const val DUE = "due"
     const val RED_ALERTS = "red-alerts"
@@ -77,8 +84,45 @@ fun AppNavigation() {
     val businessName = LocalBusinessName.current
     val reminderScheduler = remember(context) { LoanReminderScheduler(context) }
     val loans by repository.observeLoans().collectAsState(initial = emptyList())
-    LaunchedEffect(loans) {
-        reminderScheduler.reconcile(loans.map { it.loan })
+    val transactionCount by repository.observeTransactionCount().collectAsState(initial = 0)
+    val dailyRateConfirmation by repository.observeAppSetting(
+        AppRepository.SETTING_REQUIRE_DAILY_RATE_CONFIRMATION,
+    ).collectAsState(initial = AppRepository.DEFAULT_REQUIRE_DAILY_RATE_CONFIRMATION)
+    val confirmedLocalDate by repository.observeAppSetting(
+        AppRepository.SETTING_LAST_CONFIRMED_LOCAL_DATE,
+    ).collectAsState(initial = null)
+    val savedGoldRate by repository.observeAppSetting(AppRepository.SETTING_GOLD_RATE_PER_GRAM)
+        .collectAsState(initial = "0")
+    val savedSilverRate by repository.observeAppSetting(AppRepository.SETTING_SILVER_RATE_PER_GRAM)
+        .collectAsState(initial = "0")
+    val reminderFrequency by repository.observeAppSetting(AppRepository.SETTING_REMINDER_FREQUENCY)
+        .collectAsState(initial = AppRepository.DEFAULT_REMINDER_FREQUENCY)
+    val yellowThreshold by repository.observeAppSetting(AppRepository.SETTING_YELLOW_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_YELLOW_ALERT_PERCENT)
+    val redThreshold by repository.observeAppSetting(AppRepository.SETTING_RED_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_RED_ALERT_PERCENT)
+    val criticalThreshold by repository.observeAppSetting(AppRepository.SETTING_CRITICAL_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_CRITICAL_ALERT_PERCENT)
+    var localToday by remember { mutableStateOf(LocalDate.now(ZoneId.systemDefault())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            localToday = LocalDate.now(ZoneId.systemDefault())
+            delay(30_000)
+        }
+    }
+    LaunchedEffect(loans, reminderFrequency) {
+        reminderScheduler.reconcile(
+            loans.map { it.loan },
+            reminderFrequency ?: AppRepository.DEFAULT_REMINDER_FREQUENCY,
+        )
+    }
+    LaunchedEffect(
+        loans, transactionCount, savedGoldRate, savedSilverRate,
+        yellowThreshold, redThreshold, criticalThreshold,
+    ) {
+        loans.asSequence()
+            .filter { it.loan.status == "ACTIVE" && !it.loan.isArchived }
+            .forEach { reminderScheduler.requestRiskCheck(it.loan.loanId) }
     }
 
     val navController = rememberNavController()
@@ -90,12 +134,17 @@ fun AppNavigation() {
     val currentRoute = backStack?.destination?.route ?: AppRoutes.HOME
     var showHelp by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
-    val today = LocalDate.now(ZoneOffset.UTC)
+    val today = LocalDate.now(ZoneId.systemDefault())
     val unreadAlerts = loans.count { row ->
         row.loan.status == "ACTIVE" && !row.loan.isArchived &&
-            !Instant.ofEpochMilli(row.loan.maturityDateEpoch).atZone(ZoneOffset.UTC)
+            !Instant.ofEpochMilli(row.loan.maturityDateEpoch).atZone(ZoneId.systemDefault())
                 .toLocalDate().isAfter(today)
     }
+    val requiresDailyRateConfirmation = DailyRateConfirmationPolicy.requiresConfirmation(
+        enabled = dailyRateConfirmation != "false",
+        lastConfirmedLocalDate = confirmedLocalDate,
+        today = localToday,
+    )
 
     val drawerEntries = listOf(
         DrawerEntry("Home", AppRoutes.HOME),
@@ -220,6 +269,14 @@ fun AppNavigation() {
             },
         )
     }
+    if (requiresDailyRateConfirmation) {
+        DailyRateConfirmationDialog(
+            repository = repository,
+            savedGoldRate = savedGoldRate ?: "0",
+            savedSilverRate = savedSilverRate ?: "0",
+            onConfirmed = {},
+        )
+    }
 }
 
 @Composable
@@ -240,6 +297,9 @@ private fun AppNavHost(
                 onOpenPayments = { openRoute(navController, AppRoutes.PAYMENTS) },
                 onOpenDue = { openRoute(navController, AppRoutes.DUE) },
                 onOpenRedAlerts = { openRoute(navController, AppRoutes.RED_ALERTS) },
+                onOpenLoanDetails = { loanId ->
+                    openRoute(navController, "loan/$loanId")
+                },
                 onOpenReports = { openRoute(navController, AppRoutes.REPORTS) },
                 onOpenReceipts = { openRoute(navController, AppRoutes.RECEIPTS) },
                 onOpenJewellery = { openRoute(navController, AppRoutes.JEWELLERY) },
@@ -249,6 +309,15 @@ private fun AppNavHost(
         }
         composable(AppRoutes.CUSTOMERS) { CustomersScreen() }
         composable(AppRoutes.LOANS) { LoansScreen(pageTitle = "Loan cases") }
+        composable(
+            route = AppRoutes.LOAN_DETAILS,
+            arguments = listOf(navArgument("loanId") { type = NavType.LongType }),
+        ) { entry ->
+            LoansScreen(
+                pageTitle = "Loan details",
+                initialLoanId = entry.arguments?.getLong("loanId"),
+            )
+        }
         composable(AppRoutes.NEW_LOAN) {
             LoansScreen(pageTitle = "Register loan", autoOpenCreate = true)
         }

@@ -29,4 +29,10 @@ data class JewelleryItemEntity(
     val acceptedValuePaise: Long? = null,
     val valuationDateEpoch: Long? = null,
     val manualAdjustmentReason: String? = null,
+    val purityPercentage: String? = null,
+    val eligibleValuePaise: Long? = null,
+    val currentMarketValuePaise: Long? = null,
+    val currentEligibleValuePaise: Long? = null,
+    val currentRatePerGram: String? = null,
+    val currentValuationDateEpoch: Long? = null,
 )

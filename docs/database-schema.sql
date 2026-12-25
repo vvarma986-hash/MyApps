@@ -1,4 +1,4 @@
--- Room database version 6. This is a human-readable schema summary and does not declare foreign keys.
+-- Room database version 7. This is a human-readable schema summary and does not declare foreign keys.
 -- App configuration uses application_settings key/value rows.
 
 CREATE TABLE customers (
@@ -54,7 +54,13 @@ CREATE TABLE jewellery_items (
     manualAdjustmentPaise INTEGER,
     acceptedValuePaise INTEGER,
     valuationDateEpoch INTEGER,
-    manualAdjustmentReason TEXT
+    manualAdjustmentReason TEXT,
+    purityPercentage TEXT,
+    eligibleValuePaise INTEGER,
+    currentMarketValuePaise INTEGER,
+    currentEligibleValuePaise INTEGER,
+    currentRatePerGram TEXT,
+    currentValuationDateEpoch INTEGER
 );
 
 CREATE TABLE gold_rates (

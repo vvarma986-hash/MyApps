@@ -48,6 +48,7 @@ fun RecordAttachmentsDialog(
     customerId: Long? = null,
     jewelleryItemId: Long? = null,
     repository: AppRepository,
+    customerWorkflow: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -62,22 +63,37 @@ fun RecordAttachmentsDialog(
     var removeTarget by remember { mutableStateOf<Long?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var pendingDocumentCategory by remember { mutableStateOf<String?>(null) }
 
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val category = pendingDocumentCategory
+            pendingDocumentCategory = null
+            scope.launch {
+                busy = true
+                error = null
+                try {
+                    importAttachment(context, repository, customerId, jewelleryItemId, uri, category)
+                } catch (failure: Exception) {
+                    error = failure.message ?: "The selected file could not be saved."
+                } finally {
+                    busy = false
+                }
+            }
+        } else {
+            pendingDocumentCategory = null
+        }
+    }
+
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             scope.launch {
                 busy = true
                 error = null
                 try {
-                    val name = context.displayName(uri)
-                    val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                    val bytes = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { it.readBounded() }
-                            ?: throw IllegalStateException("The selected file could not be opened.")
-                    }
-                    repository.addAttachment(customerId, jewelleryItemId, name, mimeType, bytes)
+                    importAttachment(context, repository, customerId, jewelleryItemId, uri, "Customer photo")
                 } catch (failure: Exception) {
-                    error = failure.message ?: "The selected file could not be saved."
+                    error = failure.message ?: "The selected photo could not be saved."
                 } finally {
                     busy = false
                 }
@@ -102,7 +118,11 @@ fun RecordAttachmentsDialog(
                     repository.addAttachment(
                         customerId,
                         jewelleryItemId,
-                        "Photo-${System.currentTimeMillis()}.jpg",
+                        if (customerWorkflow) {
+                            "Customer photo - Photo-${System.currentTimeMillis()}.jpg"
+                        } else {
+                            "Photo-${System.currentTimeMillis()}.jpg"
+                        },
                         "image/jpeg",
                         bytes,
                     )
@@ -118,6 +138,25 @@ fun RecordAttachmentsDialog(
         }
     }
 
+    fun launchDocumentPicker(category: String?) {
+        error = null
+        pendingDocumentCategory = category
+        documentPicker.launch(arrayOf("image/*", "application/pdf"))
+    }
+
+    fun openCamera() {
+        error = null
+        try {
+            val (file, uri) = createCameraFile(context)
+            pendingCameraFile = file
+            camera.launch(uri)
+        } catch (failure: Exception) {
+            val cleanupError = pendingCameraFile?.let(::deleteTemporaryFile)
+            pendingCameraFile = null
+            error = cleanupError ?: failure.message ?: "Camera could not be opened."
+        }
+    }
+
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(title) },
@@ -127,41 +166,60 @@ fun RecordAttachmentsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = !busy, onClick = { documentPicker.launch(arrayOf("image/*", "application/pdf")) }) {
-                        Text("Choose photo / PDF")
+                if (customerWorkflow) {
+                    Text("Customer photo", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = {
+                            error = null
+                            galleryPicker.launch("image/*")
+                        }) {
+                            Text("Choose from gallery")
+                        }
+                        TextButton(enabled = !busy, onClick = { openCamera() }) {
+                            Text("Take photo")
+                        }
                     }
-                    TextButton(
-                        enabled = !busy,
-                        onClick = {
-                            try {
-                                val cameraDirectory = File(context.cacheDir, "camera")
-                                check(cameraDirectory.isDirectory || cameraDirectory.mkdirs()) {
-                                    "Temporary photo storage could not be created."
-                                }
-                                val file = File(cameraDirectory, "camera_${UUID.randomUUID()}.jpg")
-                                check(file.createNewFile()) { "Temporary photo could not be created." }
-                                val uri = androidx.core.content.FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    file,
-                                )
-                                pendingCameraFile = file
-                                camera.launch(uri)
-                            } catch (failure: Exception) {
-                                val cleanupError = pendingCameraFile?.let(::deleteTemporaryFile)
-                                pendingCameraFile = null
-                                error = cleanupError ?: failure.message ?: "Camera could not be opened."
-                            }
-                        },
-                    ) { Text("Take photo") }
+                    Text("Aadhaar", style = MaterialTheme.typography.titleSmall)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(enabled = !busy, onClick = { launchDocumentPicker("Aadhaar front") }) {
+                            Text("Add front image / PDF")
+                        }
+                        TextButton(enabled = !busy, onClick = { launchDocumentPicker("Aadhaar back") }) {
+                            Text("Add back image / PDF")
+                        }
+                    }
+                    TextButton(enabled = !busy, onClick = { launchDocumentPicker("Other document") }) {
+                        Text("Add another document (image / PDF)")
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = { launchDocumentPicker(null) }) {
+                            Text("Choose photo / PDF")
+                        }
+                        TextButton(
+                            enabled = !busy,
+                            onClick = { openCamera() },
+                        ) { Text("Take photo") }
+                    }
                 }
                 if (busy) Text("Saving attachment…", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (attachments.isEmpty()) {
-                    Text("No photos or documents have been added.")
+                    Text(
+                        if (customerWorkflow) {
+                            "No customer photos or documents have been added."
+                        } else {
+                            "No photos or documents have been added."
+                        },
+                    )
                 } else {
-                    Text("Photos and PDFs are stored in the encrypted app database.")
+                    Text(
+                        if (customerWorkflow) {
+                            "Photos and PDFs are stored in the encrypted app database. Additions do not replace existing files."
+                        } else {
+                            "Photos and PDFs are stored in the encrypted app database."
+                        },
+                    )
                     attachments.forEach { attachment ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -237,6 +295,60 @@ fun RecordAttachmentsDialog(
             },
             dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } },
         )
+    }
+}
+
+private fun createCameraFile(context: Context): Pair<File, Uri> {
+    val cameraDirectory = File(context.cacheDir, "camera")
+    check(cameraDirectory.isDirectory || cameraDirectory.mkdirs()) {
+        "Temporary photo storage could not be created."
+    }
+    val file = File(cameraDirectory, "camera_${UUID.randomUUID()}.jpg")
+    check(file.createNewFile()) { "Temporary photo could not be created." }
+    return try {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        file to uri
+    } catch (failure: Exception) {
+        deleteTemporaryFile(file)
+        throw failure
+    }
+}
+
+private suspend fun importAttachment(
+    context: Context,
+    repository: AppRepository,
+    customerId: Long?,
+    jewelleryItemId: Long?,
+    uri: Uri,
+    category: String?,
+) {
+    val sourceName = context.displayName(uri)
+    val mimeType = context.contentResolver.getType(uri)
+        ?.takeIf { it.startsWith("image/") || it == "application/pdf" }
+        ?: mimeTypeFromName(sourceName)
+        ?: throw IllegalArgumentException("Only image and PDF files are supported.")
+    val bytes = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBounded() }
+            ?: throw IllegalStateException("The selected file could not be opened.")
+    }
+    val displayName = if (category == null) sourceName else {
+        val prefix = "$category - "
+        prefix + sourceName.take((255 - prefix.length).coerceAtLeast(1))
+    }
+    repository.addAttachment(customerId, jewelleryItemId, displayName, mimeType, bytes)
+}
+
+private fun mimeTypeFromName(name: String): String? {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    if (extension == "pdf") return "application/pdf"
+    return if (extension in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")) {
+        android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "image/jpeg"
+    } else {
+        null
     }
 }
 

@@ -37,7 +37,7 @@ import net.sqlcipher.database.SupportFactory
         AppSettingEntity::class,
         RecordAttachmentEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -51,7 +51,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): RecordAttachmentDao
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_loans_loanCode ON loans(loanCode)")
@@ -114,6 +114,16 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN purityPercentage TEXT")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN eligibleValuePaise INTEGER")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN currentMarketValuePaise INTEGER")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN currentEligibleValuePaise INTEGER")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN currentRatePerGram TEXT")
+                db.execSQL("ALTER TABLE jewellery_items ADD COLUMN currentValuationDateEpoch INTEGER")
+            }
+        }
 
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -138,6 +148,7 @@ abstract class AppDatabase : RoomDatabase() {
                             MIGRATION_3_4,
                             MIGRATION_4_5,
                             MIGRATION_5_6,
+                            MIGRATION_6_7,
                         )
                         .build()
                         .also { INSTANCE = it }

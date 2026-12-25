@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.shreejewellers.app.backup.BackupManager
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.data.entity.AuditLogEntity
 import com.shreejewellers.app.security.SecurityManager
 import com.shreejewellers.app.ui.theme.AppColorPalette
 import kotlinx.coroutines.Dispatchers
@@ -89,12 +90,24 @@ fun SettingsScreen() {
         .collectAsState(initial = AppRepository.DEFAULT_GOLD_VALUATION_PERCENT)
     val savedSilverPercent by repository.observeAppSetting(AppRepository.SETTING_SILVER_VALUATION_PERCENT)
         .collectAsState(initial = AppRepository.DEFAULT_SILVER_VALUATION_PERCENT)
-    val savedAutomaticValuation by repository.observeAppSetting(AppRepository.SETTING_AUTOMATIC_VALUATION)
-        .collectAsState(initial = "true")
     val savedRedAlertPercent by repository.observeAppSetting(AppRepository.SETTING_RED_ALERT_PERCENT)
         .collectAsState(initial = AppRepository.DEFAULT_RED_ALERT_PERCENT)
     val savedYellowAlertPercent by repository.observeAppSetting(AppRepository.SETTING_YELLOW_ALERT_PERCENT)
         .collectAsState(initial = AppRepository.DEFAULT_YELLOW_ALERT_PERCENT)
+    val savedCriticalAlertPercent by repository.observeAppSetting(AppRepository.SETTING_CRITICAL_ALERT_PERCENT)
+        .collectAsState(initial = AppRepository.DEFAULT_CRITICAL_ALERT_PERCENT)
+    val savedRequireDailyConfirmation by repository.observeAppSetting(
+        AppRepository.SETTING_REQUIRE_DAILY_RATE_CONFIRMATION,
+    ).collectAsState(initial = AppRepository.DEFAULT_REQUIRE_DAILY_RATE_CONFIRMATION)
+    val savedAutomaticSms by repository.observeAppSetting(AppRepository.SETTING_AUTOMATIC_SMS_ENABLED)
+        .collectAsState(initial = AppRepository.DEFAULT_AUTOMATIC_SMS_ENABLED)
+    val savedRiskNotifications by repository.observeAppSetting(
+        AppRepository.SETTING_LOCAL_RISK_NOTIFICATIONS_ENABLED,
+    ).collectAsState(initial = AppRepository.DEFAULT_LOCAL_RISK_NOTIFICATIONS_ENABLED)
+    val savedReminderFrequency by repository.observeAppSetting(AppRepository.SETTING_REMINDER_FREQUENCY)
+        .collectAsState(initial = AppRepository.DEFAULT_REMINDER_FREQUENCY)
+    val lastConfirmedRateDate by repository.observeAppSetting(AppRepository.SETTING_LAST_CONFIRMED_LOCAL_DATE)
+        .collectAsState(initial = null)
     var businessName by remember { mutableStateOf(AppRepository.DEFAULT_BUSINESS_NAME) }
     var smsTemplate by remember { mutableStateOf(AppRepository.DEFAULT_SMS_TEMPLATE) }
     var whatsAppTemplate by remember { mutableStateOf(AppRepository.DEFAULT_WHATSAPP_TEMPLATE) }
@@ -109,9 +122,15 @@ fun SettingsScreen() {
     var silverRate by remember { mutableStateOf("0") }
     var goldValuationPercent by remember { mutableStateOf(AppRepository.DEFAULT_GOLD_VALUATION_PERCENT) }
     var silverValuationPercent by remember { mutableStateOf(AppRepository.DEFAULT_SILVER_VALUATION_PERCENT) }
-    var automaticValuation by remember { mutableStateOf(true) }
     var redAlertPercent by remember { mutableStateOf(AppRepository.DEFAULT_RED_ALERT_PERCENT) }
     var yellowAlertPercent by remember { mutableStateOf(AppRepository.DEFAULT_YELLOW_ALERT_PERCENT) }
+    var criticalAlertPercent by remember { mutableStateOf(AppRepository.DEFAULT_CRITICAL_ALERT_PERCENT) }
+    var requireDailyConfirmation by remember { mutableStateOf(true) }
+    var automaticSmsEnabled by remember { mutableStateOf(false) }
+    var riskNotificationsEnabled by remember { mutableStateOf(true) }
+    var reminderFrequency by remember { mutableStateOf(AppRepository.DEFAULT_REMINDER_FREQUENCY) }
+    var rateHistory by remember { mutableStateOf(emptyList<AuditLogEntity>()) }
+    var showDailyRateDialog by remember { mutableStateOf(false) }
     LaunchedEffect(savedBusinessName) {
         businessName = savedBusinessName ?: AppRepository.DEFAULT_BUSINESS_NAME
     }
@@ -138,14 +157,27 @@ fun SettingsScreen() {
     LaunchedEffect(savedSilverPercent) {
         silverValuationPercent = savedSilverPercent ?: AppRepository.DEFAULT_SILVER_VALUATION_PERCENT
     }
-    LaunchedEffect(savedAutomaticValuation) {
-        automaticValuation = savedAutomaticValuation != "false"
-    }
     LaunchedEffect(savedRedAlertPercent) {
         redAlertPercent = savedRedAlertPercent ?: AppRepository.DEFAULT_RED_ALERT_PERCENT
     }
     LaunchedEffect(savedYellowAlertPercent) {
         yellowAlertPercent = savedYellowAlertPercent ?: AppRepository.DEFAULT_YELLOW_ALERT_PERCENT
+    }
+    LaunchedEffect(savedCriticalAlertPercent) {
+        criticalAlertPercent = savedCriticalAlertPercent ?: AppRepository.DEFAULT_CRITICAL_ALERT_PERCENT
+    }
+    LaunchedEffect(savedRequireDailyConfirmation) {
+        requireDailyConfirmation = savedRequireDailyConfirmation != "false"
+    }
+    LaunchedEffect(savedAutomaticSms) { automaticSmsEnabled = savedAutomaticSms == "true" }
+    LaunchedEffect(savedRiskNotifications) {
+        riskNotificationsEnabled = savedRiskNotifications != "false"
+    }
+    LaunchedEffect(savedReminderFrequency) {
+        reminderFrequency = savedReminderFrequency ?: AppRepository.DEFAULT_REMINDER_FREQUENCY
+    }
+    LaunchedEffect(Unit) {
+        rateHistory = withContext(Dispatchers.IO) { repository.rateConfirmationHistory() }
     }
     var showBackupPasswordDialog by remember { mutableStateOf(false) }
     var showRestoreConfirmation by remember { mutableStateOf(false) }
@@ -223,7 +255,7 @@ fun SettingsScreen() {
         item {
             SettingCard(
                 title = "Default loan interest",
-                detail = "New loans use fixed 30-day-month simple interest. Existing loans keep their stored calculation method and rate.",
+                detail = "Default 3% per fixed 30-day month. First 30 days charge one full month; later interest accrues daily on remaining principal. Existing loans retain their stored method and rate.",
             )
         }
         item {
@@ -262,24 +294,26 @@ fun SettingsScreen() {
         }
         item {
                 SettingCard(
-                    title = "Jewellery valuation",
-                    detail = "Gold and silver use separate rates and valuation percentages. A zero rate means valuation is not configured.",
+                    title = "GOLD, SILVER, LOAN & RISK SETTINGS",
+                    detail = "One offline configuration for pure-metal rates, loan eligibility, daily confirmation, and risk thresholds.",
                 )
         }
         item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = goldRate,
-                        onValueChange = { goldRate = it.filter { char -> char.isDigit() || char == '.' } },
-                        label = { Text("24K gold rate per gram (₹)") },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Current confirmed pure gold rate per gram (₹)") },
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                     )
                     OutlinedTextField(
                         value = silverRate,
-                        onValueChange = { silverRate = it.filter { char -> char.isDigit() || char == '.' } },
-                        label = { Text("Silver rate per gram (₹)") },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Current confirmed pure silver rate per gram (₹)") },
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -287,7 +321,7 @@ fun SettingsScreen() {
                     OutlinedTextField(
                         value = goldValuationPercent,
                         onValueChange = { goldValuationPercent = it.filter { char -> char.isDigit() || char == '.' } },
-                        label = { Text("Maximum gold valuation (%)") },
+                        label = { Text("Gold loan eligibility (%)") },
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -295,7 +329,7 @@ fun SettingsScreen() {
                     OutlinedTextField(
                         value = silverValuationPercent,
                         onValueChange = { silverValuationPercent = it.filter { char -> char.isDigit() || char == '.' } },
-                        label = { Text("Maximum silver valuation (%)") },
+                        label = { Text("Silver loan eligibility (%)") },
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -316,15 +350,76 @@ fun SettingsScreen() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                     )
+                    OutlinedTextField(
+                        value = criticalAlertPercent,
+                        onValueChange = { criticalAlertPercent = it.filter { char -> char.isDigit() || char == '.' } },
+                        label = { Text("Critical exposure (%)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Automatic jewellery valuation", style = MaterialTheme.typography.titleSmall)
+                        Text("Require daily rate confirmation", style = MaterialTheme.typography.titleSmall)
                         Switch(
-                            checked = automaticValuation,
-                            onCheckedChange = { automaticValuation = it },
+                            checked = requireDailyConfirmation,
+                            onCheckedChange = { requireDailyConfirmation = it },
                         )
+                    }
+                    Text(
+                        "Last confirmed local date: ${lastConfirmedRateDate ?: "Not confirmed"}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = { showDailyRateDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Confirm or update today's rates") }
+                    Text("Rate confirmation history", style = MaterialTheme.typography.titleSmall)
+                    if (rateHistory.isEmpty()) {
+                        Text("No rate confirmations recorded yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        rateHistory.take(5).forEach { record ->
+                            Text(
+                                record.message,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    Text("Minimum first-month interest: one complete month (fixed 30-day method).")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Automatic SMS (not supported)", style = MaterialTheme.typography.titleSmall)
+                        Switch(
+                            checked = automaticSmsEnabled,
+                            onCheckedChange = {},
+                            enabled = false,
+                        )
+                    }
+                    Text("Automatic sending remains disabled; SMS/WhatsApp messages are prepared for manual review and require recorded customer consent.")
+                    Text("Pre-maturity notices remain scheduled 7 days and 1 day before, and on maturity.")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Local risk notifications", style = MaterialTheme.typography.titleSmall)
+                        Switch(
+                            checked = riskNotificationsEnabled,
+                            onCheckedChange = { riskNotificationsEnabled = it },
+                        )
+                    }
+                    Text("Overdue reminder frequency")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("DAILY", "WEEKLY").forEach { frequency ->
+                            FilterChip(
+                                selected = reminderFrequency == frequency,
+                                onClick = { reminderFrequency = frequency },
+                                label = { Text(frequency.lowercase().replaceFirstChar(Char::uppercase)) },
+                            )
+                        }
                     }
                     Button(
                         enabled = !busy,
@@ -336,13 +431,17 @@ fun SettingsScreen() {
                                 try {
                                     repository.saveAppSettings(
                                         mapOf(
-                                            AppRepository.SETTING_GOLD_RATE_PER_GRAM to goldRate,
-                                            AppRepository.SETTING_SILVER_RATE_PER_GRAM to silverRate,
                                             AppRepository.SETTING_GOLD_VALUATION_PERCENT to goldValuationPercent,
                                             AppRepository.SETTING_SILVER_VALUATION_PERCENT to silverValuationPercent,
-                                            AppRepository.SETTING_AUTOMATIC_VALUATION to automaticValuation.toString(),
                                             AppRepository.SETTING_YELLOW_ALERT_PERCENT to yellowAlertPercent,
                                             AppRepository.SETTING_RED_ALERT_PERCENT to redAlertPercent,
+                                            AppRepository.SETTING_CRITICAL_ALERT_PERCENT to criticalAlertPercent,
+                                            AppRepository.SETTING_REQUIRE_DAILY_RATE_CONFIRMATION to
+                                                requireDailyConfirmation.toString(),
+                                            AppRepository.SETTING_AUTOMATIC_SMS_ENABLED to "false",
+                                            AppRepository.SETTING_LOCAL_RISK_NOTIFICATIONS_ENABLED to
+                                                riskNotificationsEnabled.toString(),
+                                            AppRepository.SETTING_REMINDER_FREQUENCY to reminderFrequency,
                                         )
                                     )
                                     status = "Jewellery valuation settings saved."
@@ -703,6 +802,22 @@ fun SettingsScreen() {
                 warning = true,
             )
         }
+    }
+
+    if (showDailyRateDialog) {
+        DailyRateConfirmationDialog(
+            repository = repository,
+            savedGoldRate = goldRate,
+            savedSilverRate = silverRate,
+            onConfirmed = {
+                showDailyRateDialog = false
+                scope.launch {
+                    rateHistory = withContext(Dispatchers.IO) {
+                        repository.rateConfirmationHistory()
+                    }
+                }
+            },
+        )
     }
 
     if (showBackupPasswordDialog) {
