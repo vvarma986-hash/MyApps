@@ -26,6 +26,9 @@ class AppRepository(context: Context) {
 
     fun observeAllCustomers(): Flow<List<CustomerEntity>> = db.customerDao().observeAllActive()
 
+    fun observeArchivedCustomers(search: String = ""): Flow<List<CustomerEntity>> =
+        db.customerDao().observeArchived(search.trim(), limit = 500, offset = 0)
+
     fun observeLoans(): Flow<List<LoanListRow>> = db.loanDao().observeActiveWithCustomers()
 
     fun observeTransactions(loanId: Long): Flow<List<LoanTransactionEntity>> =
@@ -43,10 +46,7 @@ class AppRepository(context: Context) {
     fun observeGoldRates(): Flow<List<GoldRateEntity>> = db.goldRateDao().observeAll()
 
     suspend fun addCustomer(customer: CustomerEntity): Long = withContext(Dispatchers.IO) {
-        require(customer.fullName.isNotBlank()) { "Customer name is required." }
-        require(customer.mobileNumber.filter(Char::isDigit).length in 10..15) {
-            "Enter a valid mobile number with 10 to 15 digits."
-        }
+        validateCustomer(customer)
         db.withTransaction {
             val id = db.customerDao().insert(customer)
             db.auditLogDao().insert(
@@ -62,6 +62,52 @@ class AppRepository(context: Context) {
         }
     }
 
+    suspend fun updateCustomer(customer: CustomerEntity): Unit = withContext(Dispatchers.IO) {
+        validateCustomer(customer)
+        db.withTransaction {
+            val existing = checkNotNull(db.customerDao().findById(customer.customerId)) {
+                "Customer not found."
+            }
+            check(!existing.archived) { "Restore this customer before editing." }
+            val updated = customer.copy(
+                archived = false,
+                registrationDateEpoch = existing.registrationDateEpoch,
+            )
+            check(db.customerDao().update(updated) == 1) { "Customer could not be updated." }
+            db.auditLogDao().insert(
+                com.shreejewellers.app.data.entity.AuditLogEntity(
+                    entityType = "CUSTOMER",
+                    entityId = customer.customerId,
+                    action = "UPDATED",
+                    message = "Customer ${customer.fullName.trim()} details updated.",
+                    createdAtEpoch = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    suspend fun setCustomerArchived(customerId: Long, archived: Boolean): Unit =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val customer = checkNotNull(db.customerDao().findById(customerId)) {
+                    "Customer not found."
+                }
+                if (customer.archived == archived) return@withTransaction
+                check(db.customerDao().update(customer.copy(archived = archived)) == 1) {
+                    "Customer status could not be updated."
+                }
+                db.auditLogDao().insert(
+                    com.shreejewellers.app.data.entity.AuditLogEntity(
+                        entityType = "CUSTOMER",
+                        entityId = customerId,
+                        action = if (archived) "ARCHIVED" else "RESTORED",
+                        message = "Customer ${customer.fullName} ${if (archived) "archived" else "restored"}.",
+                        createdAtEpoch = System.currentTimeMillis(),
+                    )
+                )
+            }
+        }
+
     suspend fun createLoan(loan: LoanEntity): Long = withContext(Dispatchers.IO) {
         require(loan.principalAmount.isFinite() && loan.principalAmount > 0.0) {
             "Principal must be greater than zero."
@@ -75,7 +121,10 @@ class AppRepository(context: Context) {
         }
 
         db.withTransaction {
-            check(db.customerDao().findById(loan.customerId) != null) { "Select an existing customer." }
+            val customer = checkNotNull(db.customerDao().findById(loan.customerId)) {
+                "Select an existing customer."
+            }
+            check(!customer.archived) { "Restore this customer before creating a loan." }
             val loanId = db.loanDao().insert(loan)
             db.transactionDao().insert(
                 LoanTransactionEntity(
@@ -129,7 +178,10 @@ class AppRepository(context: Context) {
             }
             require(jewelleryItems.isNotEmpty()) { "Add at least one jewellery item." }
             db.withTransaction {
-                check(db.customerDao().findById(loan.customerId) != null) { "Select an existing customer." }
+                val customer = checkNotNull(db.customerDao().findById(loan.customerId)) {
+                    "Select an existing customer."
+                }
+                check(!customer.archived) { "Restore this customer before creating a loan." }
                 val loanId = db.loanDao().insert(loan)
                 jewelleryItems.forEach { jewelleryItem ->
                     db.jewelleryItemDao().insert(jewelleryItem.copy(loanId = loanId))
@@ -329,6 +381,13 @@ class AppRepository(context: Context) {
     }
 
     companion object {
+        private fun validateCustomer(customer: CustomerEntity) {
+            require(customer.fullName.isNotBlank()) { "Customer name is required." }
+            require(customer.mobileNumber.filter(Char::isDigit).length in 10..15) {
+                "Enter a valid mobile number with 10 to 15 digits."
+            }
+        }
+
         fun newLoanCode(now: LocalDate = LocalDate.now(ZoneOffset.UTC)): String =
             "SJ${now.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)}-${UUID.randomUUID().toString().take(8).uppercase()}"
     }
