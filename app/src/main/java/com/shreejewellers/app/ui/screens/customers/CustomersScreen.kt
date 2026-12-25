@@ -35,6 +35,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.shreejewellers.app.data.entity.CustomerEntity
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.ui.components.RecordAttachmentsDialog
+import com.shreejewellers.app.ui.components.CustomerMessagingDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -46,6 +48,8 @@ fun CustomersScreen() {
     var showArchived by remember { mutableStateOf(false) }
     var editingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var archiveTarget by remember { mutableStateOf<CustomerEntity?>(null) }
+    var attachmentCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
+    var messagingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val customersFlow = remember(repository, searchText, showArchived) {
@@ -122,6 +126,8 @@ fun CustomersScreen() {
                             ) { Text("Restore") }
                         } else {
                             TextButton(onClick = { editingCustomer = customer }) { Text("Edit") }
+                            TextButton(onClick = { attachmentCustomer = customer }) { Text("Photos / files") }
+                            TextButton(onClick = { messagingCustomer = customer }) { Text("Message") }
                             TextButton(onClick = { archiveTarget = customer }) { Text("Archive") }
                         }
                     }
@@ -162,6 +168,23 @@ fun CustomersScreen() {
                             error = null
                         } catch (failure: Exception) {
                             error = failure.message ?: "Customer could not be archived."
+                        }
+
+                        attachmentCustomer?.let { customer ->
+                            RecordAttachmentsDialog(
+                                title = "${customer.fullName} · photos and documents",
+                                customerId = customer.customerId,
+                                repository = repository,
+                                onDismiss = { attachmentCustomer = null },
+                            )
+                        }
+
+                        messagingCustomer?.let { customer ->
+                            CustomerMessagingDialog(
+                                customer = customer,
+                                repository = repository,
+                                onDismiss = { messagingCustomer = null },
+                            )
                         }
                     }
                 }) { Text("Archive") }

@@ -1,5 +1,6 @@
 package com.shreejewellers.app.ui.screens.loans
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +45,11 @@ import com.shreejewellers.app.data.entity.GoldRateEntity
 import com.shreejewellers.app.data.entity.JewelleryItemEntity
 import com.shreejewellers.app.data.entity.LoanEntity
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.ui.components.RecordAttachmentsDialog
 import com.shreejewellers.app.util.FinancialCalculator
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -131,6 +137,8 @@ private fun LoanCard(
     goldRates: List<GoldRateEntity>,
 ) {
     val loan = row.loan
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val payments by remember(repository, loan.loanId) {
         repository.observeTransactions(loan.loanId)
     }.collectAsState(initial = emptyList())
@@ -139,7 +147,43 @@ private fun LoanCard(
     }.collectAsState(initial = emptyList())
     var showPayment by remember { mutableStateOf(false) }
     var showSettlement by remember { mutableStateOf(false) }
+    var attachmentItem by remember { mutableStateOf<JewelleryItemEntity?>(null) }
     var transactionToReverse by remember { mutableStateOf<com.shreejewellers.app.data.entity.LoanTransactionEntity?>(null) }
+    var receiptTransaction by remember {
+        mutableStateOf<com.shreejewellers.app.data.entity.LoanTransactionEntity?>(null)
+    }
+    var receiptStatus by remember { mutableStateOf<String?>(null) }
+    var receiptError by remember { mutableStateOf<String?>(null) }
+    val receiptLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri: Uri? ->
+        val payment = receiptTransaction
+        receiptTransaction = null
+        if (uri != null && payment != null) {
+            scope.launch {
+                receiptStatus = null
+                receiptError = null
+                try {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IllegalStateException("Could not open the receipt destination.")
+                        output.use {
+                            ReceiptExporter.writePdf(
+                                output = it,
+                                customerName = row.customerName,
+                                customerMobile = row.customerMobile,
+                                loanCode = loan.loanCode,
+                                transaction = payment,
+                            )
+                        }
+                    }
+                    receiptStatus = "PDF receipt saved."
+                } catch (failure: Exception) {
+                    receiptError = failure.message ?: "PDF receipt could not be saved."
+                }
+            }
+        }
+    }
 
     val balance = FinancialCalculator.calculateLoanBalance(
         originalPrincipal = loan.principalAmount,
@@ -184,7 +228,13 @@ private fun LoanCard(
             Text("Rate: ${loan.interestRate}% p.a. · ${loan.durationDays} days")
             Text("Maturity: ${Instant.ofEpochMilli(loan.maturityDateEpoch).atZone(ZoneOffset.UTC).toLocalDate()}")
             items.forEach { item ->
-                Text("${item.description} · ${item.netGoldWeight} g net · ${item.purity}K")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("${item.description} · ${item.netGoldWeight} g net · ${item.purity}K")
+                    TextButton(onClick = { attachmentItem = item }) { Text("Photos / files") }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -195,6 +245,14 @@ private fun LoanCard(
                     enabled = loan.status == "ACTIVE",
                     onClick = { showSettlement = true },
                 ) { Text(if (loan.status == "CLOSED") "Closed" else "Settle") }
+            }
+            payments.firstOrNull { it.type == "DISBURSEMENT" }?.let { disbursement ->
+                TextButton(
+                    onClick = {
+                        receiptTransaction = disbursement
+                        receiptLauncher.launch(receiptFileName(disbursement.receiptNumber))
+                    },
+                ) { Text("Loan disbursement receipt") }
             }
             payments.filter { it.type == "PRINCIPAL_PAYMENT" || it.type == "INTEREST_PAYMENT" }
                 .forEach { payment ->
@@ -207,6 +265,12 @@ private fun LoanCard(
                                 "${Instant.ofEpochMilli(payment.paymentDateEpoch).atZone(ZoneOffset.UTC).toLocalDate()}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        TextButton(
+                            onClick = {
+                                receiptTransaction = payment
+                                receiptLauncher.launch(receiptFileName(payment.receiptNumber))
+                            },
+                        ) { Text("PDF receipt") }
                         if (payments.none { it.reversalOfTransactionId == payment.transactionId }) {
                             TextButton(onClick = { transactionToReverse = payment }) { Text("Reverse") }
                         } else {
@@ -214,6 +278,8 @@ private fun LoanCard(
                         }
                     }
                 }
+            receiptError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            receiptStatus?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
     }
 
@@ -243,6 +309,15 @@ private fun LoanCard(
             repository = repository,
             onDismiss = { transactionToReverse = null },
             onSaved = { transactionToReverse = null },
+        )
+    }
+
+    attachmentItem?.let { item ->
+        RecordAttachmentsDialog(
+            title = "${item.description} · photos and documents",
+            jewelleryItemId = item.itemId,
+            repository = repository,
+            onDismiss = { attachmentItem = null },
         )
     }
 }
@@ -733,3 +808,8 @@ private fun ReversePaymentDialog(
 }
 
 private fun money(amount: Double): String = "%.2f".format(java.util.Locale.US, amount)
+
+private fun receiptFileName(receiptNumber: String): String {
+    val safeReceiptNumber = receiptNumber.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+    return "receipt-$safeReceiptNumber.pdf"
+}

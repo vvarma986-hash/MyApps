@@ -14,4 +14,7 @@ interface JewelleryItemDao {
 
     @Query("SELECT * FROM jewellery_items WHERE loanId = :loanId ORDER BY itemId")
     fun observeForLoan(loanId: Long): Flow<List<JewelleryItemEntity>>
+
+    @Query("SELECT * FROM jewellery_items WHERE itemId = :itemId LIMIT 1")
+    suspend fun findById(itemId: Long): JewelleryItemEntity?
 }

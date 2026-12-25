@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,6 +61,9 @@ fun AppLockGate(
     var confirmation by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var enableBiometrics by remember { mutableStateOf(false) }
+    var resettingPin by remember { mutableStateOf(false) }
+    val currentHasPin by rememberUpdatedState(hasPin)
+    val currentLastInteraction by rememberUpdatedState(lastInteraction)
     val biometricAvailable = remember(activity) {
         BiometricManager.from(activity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
             BiometricManager.BIOMETRIC_SUCCESS
@@ -69,8 +73,8 @@ fun AppLockGate(
         val observer = LifecycleEventObserver { _, event ->
             if (
                 event == Lifecycle.Event.ON_START &&
-                hasPin &&
-                SystemClock.elapsedRealtime() - lastInteraction >= APP_IDLE_TIMEOUT_MILLIS
+                currentHasPin &&
+                SystemClock.elapsedRealtime() - currentLastInteraction >= APP_IDLE_TIMEOUT_MILLIS
             ) {
                 unlocked = false
                 pin = ""
@@ -106,8 +110,11 @@ fun AppLockGate(
         verticalArrangement = Arrangement.Center,
     ) {
         when {
-            !hasPin -> {
-                Text("Set your app PIN", style = MaterialTheme.typography.headlineSmall)
+            !hasPin || resettingPin -> {
+                Text(
+                    if (resettingPin) "Reset your app PIN" else "Set your app PIN",
+                    style = MaterialTheme.typography.headlineSmall,
+                )
                 Text("Choose a six-digit PIN. You will need it to open the app.")
                 PinField("New six-digit PIN", pin) { pin = it.take(6).filter(Char::isDigit) }
                 PinField("Confirm PIN", confirmation) { confirmation = it.take(6).filter(Char::isDigit) }
@@ -134,6 +141,7 @@ fun AppLockGate(
                                         SecurityManager.setAppPin(context, candidate, enableBiometrics)
                                     }
                                     hasPin = true
+                                    resettingPin = false
                                     biometricEnabled = enableBiometrics
                                     unlocked = true
                                     lastInteraction = SystemClock.elapsedRealtime()
@@ -184,8 +192,9 @@ fun AppLockGate(
                     Button(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            requestBiometric(
+                            requestAuthentication(
                                 activity = activity,
+                                allowDeviceCredential = false,
                                 onSuccess = {
                                     unlocked = true
                                     lastInteraction = SystemClock.elapsedRealtime()
@@ -196,6 +205,23 @@ fun AppLockGate(
                         },
                     ) { Text("Use biometrics") }
                 }
+                androidx.compose.material3.TextButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        requestAuthentication(
+                            activity = activity,
+                            allowDeviceCredential = true,
+                            onSuccess = {
+                                resettingPin = true
+                                pin = ""
+                                confirmation = ""
+                                enableBiometrics = biometricEnabled
+                                error = null
+                            },
+                            onFailure = { error = it },
+                        )
+                    },
+                ) { Text("Forgot PIN? Verify phone lock to reset") }
             }
         }
     }
@@ -218,8 +244,9 @@ private fun PinField(
     )
 }
 
-private fun requestBiometric(
+private fun requestAuthentication(
     activity: FragmentActivity,
+    allowDeviceCredential: Boolean,
     onSuccess: () -> Unit,
     onFailure: (String) -> Unit,
 ) {
@@ -236,11 +263,21 @@ private fun requestBiometric(
             }
         },
     )
-    val promptInfo = BiometricPrompt.PromptInfo.Builder()
+    val builder = BiometricPrompt.PromptInfo.Builder()
         .setTitle("Unlock Shree Jewellers")
-        .setSubtitle("Confirm your identity to continue.")
-        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-        .setNegativeButtonText("Use PIN")
-        .build()
+        .setSubtitle(
+            if (allowDeviceCredential) "Verify your phone's screen lock to reset the app PIN."
+            else "Confirm your identity to continue.",
+        )
+        .setAllowedAuthenticators(
+            if (allowDeviceCredential) {
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            } else {
+                BiometricManager.Authenticators.BIOMETRIC_STRONG
+            },
+        )
+    if (!allowDeviceCredential) builder.setNegativeButtonText("Use PIN")
+    val promptInfo = builder.build()
     prompt.authenticate(promptInfo)
 }

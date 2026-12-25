@@ -16,11 +16,14 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -30,6 +33,8 @@ import com.shreejewellers.app.ui.screens.dashboard.DashboardScreen
 import com.shreejewellers.app.ui.screens.loans.LoansScreen
 import com.shreejewellers.app.ui.screens.reports.ReportsScreen
 import com.shreejewellers.app.ui.screens.settings.SettingsScreen
+import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.reminders.LoanReminderScheduler
 
 sealed class BottomNavScreen(val route: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     data object Dashboard : BottomNavScreen("dashboard", "Dashboard", Icons.Filled.Dashboard)
@@ -41,6 +46,14 @@ sealed class BottomNavScreen(val route: String, val title: String, val icon: and
 
 @Composable
 fun AppNavigation() {
+    val context = LocalContext.current
+    val repository = remember(context) { AppRepository(context) }
+    val reminderScheduler = remember(context) { LoanReminderScheduler(context) }
+    val loans by repository.observeLoans().collectAsState(initial = emptyList())
+    LaunchedEffect(loans) {
+        reminderScheduler.reconcile(loans.map { it.loan })
+    }
+
     val navController = rememberNavController()
     var selectedScreen: BottomNavScreen by remember { mutableStateOf(BottomNavScreen.Dashboard) }
     var showQuickAdd by remember { mutableStateOf(false) }
@@ -124,7 +137,23 @@ private fun AppNavHost(
     ) {
         composable(BottomNavScreen.Dashboard.route) {
             onRouteChanged(BottomNavScreen.Dashboard)
-            DashboardScreen()
+            DashboardScreen(
+                onOpenCustomers = {
+                    navController.navigate(BottomNavScreen.Customers.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenLoans = {
+                    navController.navigate(BottomNavScreen.Loans.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenReports = {
+                    navController.navigate(BottomNavScreen.Reports.route) {
+                        launchSingleTop = true
+                    }
+                },
+            )
         }
         composable(BottomNavScreen.Customers.route) {
             onRouteChanged(BottomNavScreen.Customers)

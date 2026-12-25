@@ -1,9 +1,13 @@
 package com.shreejewellers.app.ui.screens.settings
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
+import android.content.pm.PackageManager
 import androidx.biometric.BiometricManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,9 +66,21 @@ fun SettingsScreen() {
     var confirmPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
     var pinBusy by remember { mutableStateOf(false) }
+    var notificationsGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
     val biometricAvailable = remember(context) {
         BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
             BiometricManager.BIOMETRIC_SUCCESS
+    }
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsGranted = granted
+        status = if (granted) "Loan reminders are enabled." else "Notifications are disabled; reminders cannot appear."
     }
 
     val createBackup = rememberLauncherForActivityResult(
@@ -169,6 +185,26 @@ fun SettingsScreen() {
             )
         }
         item {
+            SettingCard(
+                title = "Loan maturity reminders",
+                detail = "Private device notifications are scheduled 7 days before, 1 day before, on the due date, " +
+                    "and daily after maturity. They do not send SMS or WhatsApp messages.",
+            )
+        }
+        item {
+            Button(
+                enabled = !busy && !notificationsGranted,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+            ) {
+                Text(if (notificationsGranted) "Loan reminders enabled" else "Allow loan reminder notifications")
+            }
+        }
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -211,9 +247,9 @@ fun SettingsScreen() {
         item {
             SettingCard(
                 title = "Still required before production use",
-                detail = "Backup recovery has not been tested on your phone. Still incomplete: customer document/photo " +
-                    "encryption, additional configurable loan rules, reminders, PDF receipts, and independent " +
-                    "security/financial review. Keep a verified second backup before relying on records.",
+                detail = "Backup recovery and reminder delivery have not been verified on your phone. Interest rules " +
+                    "are still fixed to actual/365 simple interest; SMS/WhatsApp handoffs are manual; PDF receipts " +
+                    "and independent security/financial review are still outstanding. Keep a verified second backup.",
                 warning = true,
             )
         }

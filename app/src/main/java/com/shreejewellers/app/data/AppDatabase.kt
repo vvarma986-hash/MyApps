@@ -13,6 +13,7 @@ import com.shreejewellers.app.data.dao.GoldRateDao
 import com.shreejewellers.app.data.dao.JewelleryItemDao
 import com.shreejewellers.app.data.dao.LoanDao
 import com.shreejewellers.app.data.dao.LoanTransactionDao
+import com.shreejewellers.app.data.dao.RecordAttachmentDao
 import com.shreejewellers.app.data.entity.AppSettingEntity
 import com.shreejewellers.app.data.entity.AuditLogEntity
 import com.shreejewellers.app.data.entity.CustomerEntity
@@ -20,6 +21,7 @@ import com.shreejewellers.app.data.entity.GoldRateEntity
 import com.shreejewellers.app.data.entity.JewelleryItemEntity
 import com.shreejewellers.app.data.entity.LoanEntity
 import com.shreejewellers.app.data.entity.LoanTransactionEntity
+import com.shreejewellers.app.data.entity.RecordAttachmentEntity
 import com.shreejewellers.app.security.SecurityManager
 import net.sqlcipher.database.SQLiteDatabase
 import net.sqlcipher.database.SupportFactory
@@ -33,8 +35,9 @@ import net.sqlcipher.database.SupportFactory
         LoanTransactionEntity::class,
         AuditLogEntity::class,
         AppSettingEntity::class,
+        RecordAttachmentEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -45,9 +48,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun goldRateDao(): GoldRateDao
     abstract fun auditLogDao(): AuditLogDao
     abstract fun settingsDao(): AppSettingsDao
+    abstract fun attachmentDao(): RecordAttachmentDao
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_loans_loanCode ON loans(loanCode)")
@@ -59,6 +63,25 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_loan_transactions_customerId_paymentDateEpoch ON loan_transactions(customerId, paymentDateEpoch)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_loan_transactions_reversalOfTransactionId ON loan_transactions(reversalOfTransactionId)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_loan_transactions_receiptNumber ON loan_transactions(receiptNumber)")
+            }
+        }
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS record_attachments (" +
+                        "attachmentId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "customerId INTEGER, jewelleryItemId INTEGER, displayName TEXT NOT NULL, " +
+                        "mimeType TEXT NOT NULL, byteSize INTEGER NOT NULL, content BLOB NOT NULL, " +
+                        "createdAtEpoch INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_record_attachments_customerId " +
+                        "ON record_attachments(customerId)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_record_attachments_jewelleryItemId " +
+                        "ON record_attachments(jewelleryItemId)"
+                )
             }
         }
 
@@ -79,7 +102,7 @@ abstract class AppDatabase : RoomDatabase() {
                         .openHelperFactory(
                             SupportFactory(SecurityManager.databasePassphrase(appContext), null, true)
                         )
-                        .addMigrations(MIGRATION_1_2)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                         .build()
                         .also { INSTANCE = it }
                 }

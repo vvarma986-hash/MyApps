@@ -4,11 +4,16 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.shreejewellers.app.data.AppDatabase
 import com.shreejewellers.app.data.dao.LoanListRow
+import com.shreejewellers.app.data.dao.LedgerReportRow
+import com.shreejewellers.app.data.dao.RecordAttachmentListRow
+import com.shreejewellers.app.data.entity.RecordAttachmentEntity
 import com.shreejewellers.app.data.entity.CustomerEntity
 import com.shreejewellers.app.data.entity.GoldRateEntity
 import com.shreejewellers.app.data.entity.LoanEntity
 import com.shreejewellers.app.data.entity.LoanTransactionEntity
 import com.shreejewellers.app.data.entity.JewelleryItemEntity
+import com.shreejewellers.app.data.entity.AuditLogEntity
+import com.shreejewellers.app.data.entity.AppSettingEntity
 import com.shreejewellers.app.util.FinancialCalculator
 import com.shreejewellers.app.util.LoanBalance
 import kotlinx.coroutines.Dispatchers
@@ -29,10 +34,86 @@ class AppRepository(context: Context) {
     fun observeArchivedCustomers(search: String = ""): Flow<List<CustomerEntity>> =
         db.customerDao().observeArchived(search.trim(), limit = 500, offset = 0)
 
+    fun observeCustomerAttachments(customerId: Long): Flow<List<RecordAttachmentListRow>> =
+        db.attachmentDao().observeForCustomer(customerId)
+
+    fun observeJewelleryAttachments(itemId: Long): Flow<List<RecordAttachmentListRow>> =
+        db.attachmentDao().observeForJewelleryItem(itemId)
+
+    suspend fun getAttachment(attachmentId: Long): RecordAttachmentEntity? =
+        withContext(Dispatchers.IO) { db.attachmentDao().findById(attachmentId) }
+
     fun observeLoans(): Flow<List<LoanListRow>> = db.loanDao().observeActiveWithCustomers()
+
+    suspend fun getLoan(loanId: Long): LoanEntity? =
+        withContext(Dispatchers.IO) { db.loanDao().findById(loanId) }
+
+    suspend fun hasCustomerMessageConsent(customerId: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            db.settingsDao().readValue(messageConsentKey(customerId)) == "GRANTED"
+        }
+
+    suspend fun setCustomerMessageConsent(customerId: Long, granted: Boolean): Unit =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val customer = checkNotNull(db.customerDao().findById(customerId)) {
+                    "Customer not found."
+                }
+                check(!customer.archived) { "Restore this customer before changing messaging consent." }
+                val now = System.currentTimeMillis()
+                db.settingsDao().upsert(
+                    AppSettingEntity(
+                        key = messageConsentKey(customerId),
+                        value = if (granted) "GRANTED" else "REVOKED",
+                        updatedAtEpoch = now,
+                    )
+                )
+                db.auditLogDao().insert(
+                    AuditLogEntity(
+                        entityType = "CUSTOMER_MESSAGING",
+                        entityId = customerId,
+                        action = if (granted) "CONSENT_GRANTED" else "CONSENT_REVOKED",
+                        message = "Messaging consent ${if (granted) "granted" else "revoked"} for ${customer.fullName}.",
+                        createdAtEpoch = now,
+                    )
+                )
+            }
+        }
+
+    suspend fun recordCustomerMessageHandoff(customerId: Long, channel: String): Unit =
+        withContext(Dispatchers.IO) {
+            require(channel == "SMS" || channel == "WHATSAPP") { "Unsupported message channel." }
+            db.withTransaction {
+                val customer = checkNotNull(db.customerDao().findById(customerId)) {
+                    "Customer not found."
+                }
+                check(!customer.archived) { "Restore this customer before contacting them." }
+                check(db.settingsDao().readValue(messageConsentKey(customerId)) == "GRANTED") {
+                    "Record the customer's consent before preparing a message."
+                }
+                db.auditLogDao().insert(
+                    AuditLogEntity(
+                        entityType = "CUSTOMER_MESSAGE",
+                        entityId = customerId,
+                        action = "${channel}_HANDOFF",
+                        message = "Prepared a $channel message handoff. Delivery is not verified.",
+                        createdAtEpoch = System.currentTimeMillis(),
+                    )
+                )
+            }
+        }
+
+    suspend fun customerMessageHistory(customerId: Long): List<AuditLogEntity> =
+        withContext(Dispatchers.IO) { db.auditLogDao().customerMessageHistory(customerId) }
 
     fun observeTransactions(loanId: Long): Flow<List<LoanTransactionEntity>> =
         db.transactionDao().observeForLoan(loanId)
+
+    suspend fun getLedgerReportRows(startInclusive: Long, endExclusive: Long): List<LedgerReportRow> =
+        withContext(Dispatchers.IO) {
+            require(endExclusive > startInclusive) { "Report end date must be after its start date." }
+            db.transactionDao().getLedgerRows(startInclusive, endExclusive)
+        }
 
     fun observeJewelleryItems(loanId: Long): Flow<List<JewelleryItemEntity>> =
         db.jewelleryItemDao().observeForLoan(loanId)
@@ -107,6 +188,91 @@ class AppRepository(context: Context) {
                 )
             }
         }
+
+    suspend fun addAttachment(
+        customerId: Long?,
+        jewelleryItemId: Long?,
+        displayName: String,
+        mimeType: String,
+        content: ByteArray,
+    ): Long = withContext(Dispatchers.IO) {
+        require((customerId == null) xor (jewelleryItemId == null)) {
+            "Choose exactly one customer or jewellery item for this attachment."
+        }
+        require(displayName.isNotBlank() && displayName.length <= 255) {
+            "Attachment name must contain 1 to 255 characters."
+        }
+        require(mimeType.startsWith("image/") || mimeType == "application/pdf") {
+            "Only images and PDF documents are supported."
+        }
+        require(content.isNotEmpty() && content.size <= MAX_ATTACHMENT_BYTES) {
+            "Attachment must be between 1 byte and 10 MB."
+        }
+        db.withTransaction {
+            val ownerDescription: String
+            val ownerId: Long
+            val entityType: String
+            if (customerId != null) {
+                val customer = checkNotNull(db.customerDao().findById(customerId)) { "Customer not found." }
+                check(!customer.archived) { "Restore this customer before adding files." }
+                ownerDescription = "customer ${customer.fullName}"
+                ownerId = customerId
+                entityType = "CUSTOMER_ATTACHMENT"
+            } else {
+                val item = checkNotNull(db.jewelleryItemDao().findById(checkNotNull(jewelleryItemId))) {
+                    "Jewellery item not found."
+                }
+                ownerDescription = "jewellery item ${item.itemId}"
+                ownerId = item.itemId
+                entityType = "JEWELLERY_ATTACHMENT"
+            }
+            val now = System.currentTimeMillis()
+            val attachmentId = db.attachmentDao().insert(
+                RecordAttachmentEntity(
+                    customerId = customerId,
+                    jewelleryItemId = jewelleryItemId,
+                    displayName = displayName.trim(),
+                    mimeType = mimeType,
+                    byteSize = content.size.toLong(),
+                    content = content,
+                    createdAtEpoch = now,
+                )
+            )
+            db.auditLogDao().insert(
+                com.shreejewellers.app.data.entity.AuditLogEntity(
+                    entityType = entityType,
+                    entityId = ownerId,
+                    action = "ATTACHMENT_ADDED",
+                    message = "Added $displayName to $ownerDescription.",
+                    createdAtEpoch = now,
+                )
+            )
+            attachmentId
+        }
+    }
+
+    suspend fun deleteAttachment(attachmentId: Long): Unit = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val attachment = checkNotNull(db.attachmentDao().findById(attachmentId)) {
+                "Attachment not found."
+            }
+            check(db.attachmentDao().delete(attachmentId) == 1) { "Attachment could not be deleted." }
+            val customerId = attachment.customerId
+            val itemId = attachment.jewelleryItemId
+            val ownerId = customerId ?: checkNotNull(itemId)
+            val ownerName = customerId?.let { db.customerDao().findById(it)?.fullName }
+                ?: "jewellery item $ownerId"
+            db.auditLogDao().insert(
+                com.shreejewellers.app.data.entity.AuditLogEntity(
+                    entityType = if (customerId != null) "CUSTOMER_ATTACHMENT" else "JEWELLERY_ATTACHMENT",
+                    entityId = ownerId,
+                    action = "ATTACHMENT_DELETED",
+                    message = "Removed ${attachment.displayName} from $ownerName.",
+                    createdAtEpoch = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
 
     suspend fun createLoan(loan: LoanEntity): Long = withContext(Dispatchers.IO) {
         require(loan.principalAmount.isFinite() && loan.principalAmount > 0.0) {
@@ -381,6 +547,9 @@ class AppRepository(context: Context) {
     }
 
     companion object {
+        const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+        private fun messageConsentKey(customerId: Long) = "customer_message_consent_$customerId"
+
         private fun validateCustomer(customer: CustomerEntity) {
             require(customer.fullName.isNotBlank()) { "Customer name is required." }
             require(customer.mobileNumber.filter(Char::isDigit).length in 10..15) {
