@@ -8,6 +8,9 @@ import android.util.Base64
 
 object SecurityManager {
     private const val PREFS_NAME = "secure_shree_app"
+    private const val APP_PIN_SALT = "app_pin_salt"
+    private const val APP_PIN_HASH = "app_pin_hash"
+    private const val BIOMETRIC_UNLOCK = "biometric_unlock"
     private var initialized = false
 
     fun initialize(context: Context) {
@@ -51,6 +54,46 @@ object SecurityManager {
                 .commit()
         ) { "Could not securely save the database encryption key." }
     }
+
+    fun hasAppPin(context: Context): Boolean =
+        preferences(context).contains(APP_PIN_SALT) && preferences(context).contains(APP_PIN_HASH)
+
+    fun setAppPin(context: Context, pin: CharArray, biometricEnabled: Boolean) {
+        val credential = AppPinHasher.create(pin)
+        try {
+            val saved = preferences(context).edit()
+                .putString(APP_PIN_SALT, Base64.encodeToString(credential.salt, Base64.NO_WRAP))
+                .putString(APP_PIN_HASH, Base64.encodeToString(credential.hash, Base64.NO_WRAP))
+                .putBoolean(BIOMETRIC_UNLOCK, biometricEnabled)
+                .commit()
+            check(saved) { "Could not securely save the app PIN." }
+        } finally {
+            credential.salt.fill(0)
+            credential.hash.fill(0)
+            pin.fill('\u0000')
+        }
+    }
+
+    fun verifyAppPin(context: Context, pin: CharArray): Boolean {
+        return try {
+            val prefs = preferences(context)
+            val salt = prefs.getString(APP_PIN_SALT, null)?.let { Base64.decode(it, Base64.NO_WRAP) }
+                ?: return false
+            val expected = prefs.getString(APP_PIN_HASH, null)?.let { Base64.decode(it, Base64.NO_WRAP) }
+                ?: return false
+            try {
+                AppPinHasher.verify(pin, salt, expected)
+            } finally {
+                salt.fill(0)
+                expected.fill(0)
+            }
+        } finally {
+            pin.fill('\u0000')
+        }
+    }
+
+    fun biometricUnlockEnabled(context: Context): Boolean =
+        preferences(context).getBoolean(BIOMETRIC_UNLOCK, false)
 
     fun saveString(context: Context, key: String, value: String) {
         preferences(context).edit().putString(key, value).apply()
