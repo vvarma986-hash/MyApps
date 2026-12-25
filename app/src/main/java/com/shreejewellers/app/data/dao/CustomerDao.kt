@@ -18,7 +18,8 @@ interface CustomerDao {
 
     @Query(
         "SELECT * FROM customers WHERE archived = 0 AND " +
-            "(:search = '' OR fullName LIKE '%' || :search || '%' OR mobileNumber LIKE '%' || :search || '%') " +
+            "(:search = '' OR fullName LIKE '%' || :search || '%' OR mobileNumber LIKE '%' || :search || '%' " +
+            "OR CAST(customerId AS TEXT) LIKE '%' || :search || '%') " +
             "ORDER BY registrationDateEpoch DESC LIMIT :limit OFFSET :offset"
     )
     fun observeActive(search: String, limit: Int, offset: Int): Flow<List<CustomerEntity>>
@@ -28,7 +29,8 @@ interface CustomerDao {
 
     @Query(
         "SELECT * FROM customers WHERE archived = 1 AND " +
-            "(:search = '' OR fullName LIKE '%' || :search || '%' OR mobileNumber LIKE '%' || :search || '%') " +
+            "(:search = '' OR fullName LIKE '%' || :search || '%' OR mobileNumber LIKE '%' || :search || '%' " +
+            "OR CAST(customerId AS TEXT) LIKE '%' || :search || '%') " +
             "ORDER BY registrationDateEpoch DESC LIMIT :limit OFFSET :offset"
     )
     fun observeArchived(search: String, limit: Int, offset: Int): Flow<List<CustomerEntity>>

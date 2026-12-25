@@ -20,6 +20,7 @@ object ReceiptExporter {
         customerMobile: String,
         loanCode: String,
         transaction: LoanTransactionEntity,
+        businessName: String,
     ) {
         val document = PdfDocument()
         try {
@@ -46,7 +47,7 @@ object ReceiptExporter {
                 strokeWidth = 2f
             }
 
-            canvas.drawText("SHREE JEWELLERS", 48f, 64f, titlePaint)
+            canvas.drawText(businessName.uppercase(Locale.ROOT), 48f, 64f, titlePaint)
             val isDisbursement = transaction.type == "DISBURSEMENT"
             canvas.drawText(
                 if (isDisbursement) "LOAN DISBURSEMENT RECEIPT" else "PAYMENT RECEIPT",
@@ -86,7 +87,7 @@ object ReceiptExporter {
                 "INR ${String.format(Locale.ROOT, "%,.2f", transaction.amount)}",
             )
             canvas.drawLine(48f, y + 8f, 547f, y + 8f, goldPaint)
-            canvas.drawText("Generated from Shree Jewellers Gold Loan Manager.", 48f, y + 42f, labelPaint)
+            canvas.drawText("Generated from $businessName Gold Loan Manager.", 48f, y + 42f, labelPaint)
             canvas.drawText("Keep this receipt with your business records.", 48f, y + 66f, labelPaint)
 
             document.finishPage(page)

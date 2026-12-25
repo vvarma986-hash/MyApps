@@ -14,6 +14,7 @@ data class LoanListRow(
     @Embedded val loan: LoanEntity,
     @ColumnInfo(name = "customerName") val customerName: String,
     @ColumnInfo(name = "customerMobile") val customerMobile: String,
+    @ColumnInfo(name = "customerIdSearch") val customerIdSearch: Long,
 )
 
 @Dao
@@ -22,11 +23,20 @@ interface LoanDao {
     suspend fun insert(loan: LoanEntity): Long
 
     @Query(
-        "SELECT loans.*, customers.fullName AS customerName, customers.mobileNumber AS customerMobile " +
+        "SELECT loans.*, customers.fullName AS customerName, customers.mobileNumber AS customerMobile, " +
+            "customers.customerId AS customerIdSearch " +
             "FROM loans INNER JOIN customers ON loans.customerId = customers.customerId " +
             "WHERE loans.isArchived = 0 ORDER BY loans.disbursementDateEpoch DESC"
     )
     fun observeActiveWithCustomers(): Flow<List<LoanListRow>>
+
+    @Query(
+        "SELECT loans.*, customers.fullName AS customerName, customers.mobileNumber AS customerMobile, " +
+            "customers.customerId AS customerIdSearch " +
+            "FROM loans INNER JOIN customers ON loans.customerId = customers.customerId " +
+            "ORDER BY loans.disbursementDateEpoch DESC"
+    )
+    fun observeAllWithCustomers(): Flow<List<LoanListRow>>
 
     @Query("SELECT COUNT(*) FROM loans WHERE isArchived = 0 AND status = 'ACTIVE'")
     fun observeActiveCount(): Flow<Int>

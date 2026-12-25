@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="980" viewBox="0 0 1440 980">
+  <defs>
+    <style>
+      .sans { font-family: Inter, "Segoe UI", Arial, sans-serif; }
+      .ink { fill: #17231f; }
+      .muted { fill: #74817b; }
+      .green { fill: #145c45; }
+      .gold { fill: #d7ad55; }
+      .white { fill: #ffffff; }
+      .label { font-size: 13px; font-weight: 600; letter-spacing: .2px; }
+      .body { font-size: 14px; }
+      .small { font-size: 12px; }
+      .tiny { font-size: 10px; }
+      .title { font-size: 22px; font-weight: 700; }
+    </style>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#18372b" flood-opacity=".12"/>
+    </filter>
+  </defs>
+  <rect width="1440" height="980" fill="#f3f6f3"/>
+  <circle cx="1330" cy="90" r="115" fill="#e7eee8"/>
+  <circle cx="80" cy="900" r="145" fill="#eaf0eb"/>
+  <text x="720" y="58" text-anchor="middle" class="sans ink" font-size="30" font-weight="700">A simpler loan workflow</text>
+  <text x="720" y="85" text-anchor="middle" class="sans muted" font-size="15">One app for creating loans, tracking items, and recording repayments</text>
+
+  <!-- Phone 1: Home dashboard -->
+  <g transform="translate(78 125)" filter="url(#shadow)">
+    <rect width="370" height="760" rx="34" fill="#17231f"/>
+    <rect x="9" y="9" width="352" height="742" rx="27" fill="#f7f9f7"/>
+    <rect x="138" y="13" width="94" height="17" rx="9" fill="#17231f"/>
+    <text x="28" y="57" class="sans ink" font-size="13" font-weight="700">9:41</text>
+    <text x="320" y="57" text-anchor="end" class="sans ink" font-size="12">●  ▮  ▰</text>
+    <text x="29" y="101" class="sans ink" font-size="14" font-weight="700">SHREE JEWELLERS</text>
+    <text x="29" y="134" class="sans ink title">Good morning, Ravi</text>
+    <text x="29" y="157" class="sans muted body">Here’s your store at a glance</text>
+    <rect x="25" y="177" width="320" height="58" rx="15" fill="#145c45"/>
+    <text x="47" y="212" class="sans white" font-size="16" font-weight="700">＋  Start a new loan</text>
+    <text x="29" y="273" class="sans ink" font-size="16" font-weight="700">Today</text>
+    <g class="sans">
+      <rect x="25" y="289" width="153" height="91" rx="14" fill="#ffffff"/>
+      <text x="41" y="315" class="muted small">Disbursed</text>
+      <text x="41" y="345" class="ink" font-size="20" font-weight="700">₹42,000</text>
+      <text x="41" y="365" class="muted tiny">2 loans</text>
+      <rect x="188" y="289" width="157" height="91" rx="14" fill="#ffffff"/>
+      <text x="204" y="315" class="muted small">Repayments</text>
+      <text x="204" y="345" class="ink" font-size="20" font-weight="700">₹8,500</text>
+      <text x="204" y="365" class="muted tiny">4 payments</text>
+    </g>
+    <text x="29" y="418" class="sans ink" font-size="16" font-weight="700">Needs attention</text>
+    <rect x="25" y="433" width="320" height="65" rx="13" fill="#fff5df"/>
+    <circle cx="48" cy="465" r="12" fill="#e6b951"/>
+    <text x="70" y="459" class="sans ink label">3 loans due soon</text>
+    <text x="70" y="480" class="sans muted small">Review upcoming payments</text>
+    <text x="29" y="536" class="sans ink" font-size="16" font-weight="700">Recent activity</text>
+    <rect x="25" y="550" width="320" height="61" rx="12" fill="#ffffff"/>
+    <circle cx="49" cy="580" r="15" fill="#e8f1ec"/>
+    <text x="49" y="584" text-anchor="middle" class="sans green small" font-weight="700">A</text>
+    <text x="74" y="575" class="sans ink label">Anita Sharma</text>
+    <text x="74" y="594" class="sans muted small">LN-260125-0042 · Active</text>
+    <text x="326" y="583" text-anchor="end" class="sans ink small" font-weight="700">₹25,000</text>
+    <rect x="9" y="681" width="352" height="70" rx="0 0 27 27" fill="#ffffff"/>
+    <text x="61" y="710" text-anchor="middle" class="sans green small" font-weight="700">⌂</text>
+    <text x="61" y="730" text-anchor="middle" class="sans green tiny" font-weight="700">Home</text>
+    <text x="151" y="710" text-anchor="middle" class="sans muted small">▤</text>
+    <text x="151" y="730" text-anchor="middle" class="sans muted tiny">Loans</text>
+    <text x="241" y="710" text-anchor="middle" class="sans muted small">♙</text>
+    <text x="241" y="730" text-anchor="middle" class="sans muted tiny">Customers</text>
+    <text x="324" y="710" text-anchor="middle" class="sans muted small">•••</text>
+    <text x="324" y="730" text-anchor="middle" class="sans muted tiny">More</text>
+  </g>
+
+  <!-- Phone 2: New loan item entry -->
+  <g transform="translate(535 125)" filter="url(#shadow)">
+    <rect width="370" height="760" rx="34" fill="#17231f"/>
+    <rect x="9" y="9" width="352" height="742" rx="27" fill="#f7f9f7"/>
+    <rect x="138" y="13" width="94" height="17" rx="9" fill="#17231f"/>
+    <text x="28" y="57" class="sans ink" font-size="13" font-weight="700">9:41</text>
+    <text x="320" y="57" text-anchor="end" class="sans ink" font-size="12">●  ▮  ▰</text>
+    <text x="29" y="101" class="sans green body" font-weight="700">‹  Back</text>
+    <text x="29" y="137" class="sans ink title">New loan</text>
+    <text x="29" y="160" class="sans muted small">Draft · LN-260125-0087</text>
+    <rect x="25" y="179" width="320" height="47" rx="12" fill="#e8f1ec"/>
+    <circle cx="48" cy="202" r="13" fill="#145c45"/>
+    <text x="48" y="206" text-anchor="middle" class="sans white small" font-weight="700">✓</text>
+    <text x="70" y="207" class="sans green small" font-weight="700">Customer</text>
+    <line x1="140" y1="202" x2="165" y2="202" stroke="#a9beb2" stroke-width="2"/>
+    <circle cx="184" cy="202" r="13" fill="#145c45"/>
+    <text x="184" y="206" text-anchor="middle" class="sans white small" font-weight="700">2</text>
+    <text x="204" y="207" class="sans green small" font-weight="700">Items</text>
+    <line x1="245" y1="202" x2="262" y2="202" stroke="#cbd5ce" stroke-width="2"/>
+    <circle cx="281" cy="202" r="13" fill="#dfe5e0"/>
+    <text x="281" y="206" text-anchor="middle" class="sans muted small" font-weight="700">3</text>
+    <text x="299" y="207" class="sans muted tiny">Review</text>
+    <rect x="25" y="244" width="320" height="65" rx="13" fill="#ffffff"/>
+    <circle cx="52" cy="276" r="19" fill="#e8f1ec"/>
+    <text x="52" y="281" text-anchor="middle" class="sans green body" font-weight="700">A</text>
+    <text x="81" y="273" class="sans ink label">Anita Sharma</text>
+    <text x="81" y="292" class="sans muted small">+91 98765 43210</text>
+    <text x="326" y="281" text-anchor="end" class="sans green small" font-weight="700">Change</text>
+    <text x="29" y="346" class="sans ink" font-size="16" font-weight="700">Pledged items</text>
+    <text x="29" y="366" class="sans muted small">Add each item and capture a clear photo</text>
+    <rect x="25" y="382" width="320" height="148" rx="14" fill="#ffffff"/>
+    <rect x="39" y="397" width="87" height="84" rx="10" fill="#e9e5d9"/>
+    <path d="M56 456 C65 423 94 423 108 456" fill="none" stroke="#c99f48" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="81" cy="428" r="12" fill="none" stroke="#c99f48" stroke-width="6"/>
+    <text x="143" y="415" class="sans ink label">Gold chain</text>
+    <text x="143" y="436" class="sans muted small">22K · 12.5 g</text>
+    <text x="143" y="458" class="sans ink small" font-weight="700">Estimated ₹58,000</text>
+    <text x="143" y="484" class="sans green small">▧  2 photos</text>
+    <line x1="39" y1="495" x2="331" y2="495" stroke="#edf0ed"/>
+    <text x="43" y="516" class="sans muted small">Edit item</text>
+    <text x="326" y="516" text-anchor="end" class="sans muted small">Remove</text>
+    <rect x="25" y="542" width="320" height="56" rx="13" fill="#ffffff" stroke="#b9c9bf" stroke-dasharray="5 4"/>
+    <text x="185" y="577" text-anchor="middle" class="sans green body" font-weight="700">＋  Add another item</text>
+    <rect x="25" y="612" width="320" height="48" rx="12" fill="#e8f1ec"/>
+    <text x="43" y="641" class="sans ink small">Total estimated item value</text>
+    <text x="326" y="641" text-anchor="end" class="sans green body" font-weight="700">₹58,000</text>
+    <rect x="25" y="675" width="320" height="50" rx="13" fill="#145c45"/>
+    <text x="185" y="706" text-anchor="middle" class="sans white body" font-weight="700">Continue to documents  →</text>
+    <text x="185" y="739" text-anchor="middle" class="sans muted tiny">Draft saves automatically</text>
+  </g>
+
+  <!-- Phone 3: Loan detail -->
+  <g transform="translate(992 125)" filter="url(#shadow)">
+    <rect width="370" height="760" rx="34" fill="#17231f"/>
+    <rect x="9" y="9" width="352" height="742" rx="27" fill="#f7f9f7"/>
+    <rect x="138" y="13" width="94" height="17" rx="9" fill="#17231f"/>
+    <text x="28" y="57" class="sans ink" font-size="13" font-weight="700">9:41</text>
+    <text x="320" y="57" text-anchor="end" class="sans ink" font-size="12">●  ▮  ▰</text>
+    <text x="29" y="101" class="sans green body" font-weight="700">‹  Loans</text>
+    <text x="29" y="137" class="sans ink title">Loan details</text>
+    <rect x="25" y="155" width="320" height="149" rx="16" fill="#145c45"/>
+    <text x="45" y="184" class="sans white small">LOAN REFERENCE</text>
+    <text x="45" y="208" class="sans white" font-size="18" font-weight="700">LN-260125-0042</text>
+    <rect x="269" y="170" width="59" height="25" rx="12" fill="#d7eadf"/>
+    <text x="299" y="187" text-anchor="middle" class="sans green tiny" font-weight="700">ACTIVE</text>
+    <text x="45" y="246" class="sans white small">Outstanding balance</text>
+    <text x="45" y="280" class="sans white" font-size="28" font-weight="700">₹21,500</text>
+    <text x="327" y="279" text-anchor="end" class="sans white tiny">of ₹25,000</text>
+    <rect x="25" y="320" width="320" height="49" rx="13" fill="#d7ad55"/>
+    <text x="185" y="351" text-anchor="middle" class="sans ink body" font-weight="700">＋  Record repayment</text>
+    <text x="29" y="407" class="sans ink" font-size="16" font-weight="700">Customer</text>
+    <rect x="25" y="420" width="320" height="66" rx="13" fill="#ffffff"/>
+    <circle cx="52" cy="453" r="18" fill="#e8f1ec"/>
+    <text x="52" y="458" text-anchor="middle" class="sans green body" font-weight="700">A</text>
+    <text x="80" y="450" class="sans ink label">Anita Sharma</text>
+    <text x="80" y="470" class="sans muted small">+91 98765 43210</text>
+    <text x="326" y="459" text-anchor="end" class="sans green small" font-weight="700">View</text>
+    <text x="29" y="526" class="sans ink" font-size="16" font-weight="700">Loan items</text>
+    <rect x="25" y="539" width="320" height="62" rx="12" fill="#ffffff"/>
+    <rect x="38" y="549" width="42" height="42" rx="8" fill="#e9e5d9"/>
+    <path d="M45 578 C53 557 66 557 74 578" fill="none" stroke="#c99f48" stroke-width="4" stroke-linecap="round"/>
+    <text x="92" y="562" class="sans ink label">Gold chain · 22K</text>
+    <text x="92" y="582" class="sans muted small">12.5 g · ₹58,000 est.</text>
+    <text x="29" y="636" class="sans ink" font-size="16" font-weight="700">Next payment</text>
+    <rect x="25" y="649" width="320" height="62" rx="12" fill="#ffffff"/>
+    <text x="43" y="675" class="sans muted small">Due 25 Feb 2026</text>
+    <text x="43" y="697" class="sans ink label">₹2,500</text>
+    <text x="326" y="686" text-anchor="end" class="sans green small" font-weight="700">Payments →</text>
+    <text x="185" y="735" text-anchor="middle" class="sans muted tiny">Documents · Activity · Receipts</text>
+  </g>
+
+  <text x="263" y="925" text-anchor="middle" class="sans ink" font-size="17" font-weight="700">1. Home dashboard</text>
+  <text x="720" y="925" text-anchor="middle" class="sans ink" font-size="17" font-weight="700">2. Create loan &amp; add items</text>
+  <text x="1177" y="925" text-anchor="middle" class="sans ink" font-size="17" font-weight="700">3. Loan details &amp; repayment</text>
+</svg>

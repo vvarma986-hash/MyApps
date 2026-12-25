@@ -1,6 +1,8 @@
 package com.shreejewellers.app.ui.screens.loans
 
+import android.content.Context
 import android.net.Uri
+import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -22,12 +25,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
@@ -40,12 +45,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.time.format.DateTimeFormatter
 import com.shreejewellers.app.data.entity.CustomerEntity
 import com.shreejewellers.app.data.entity.GoldRateEntity
 import com.shreejewellers.app.data.entity.JewelleryItemEntity
 import com.shreejewellers.app.data.entity.LoanEntity
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.data.repository.LoanItemAttachmentDraft
 import com.shreejewellers.app.ui.components.RecordAttachmentsDialog
+import com.shreejewellers.app.ui.theme.LocalBusinessName
 import com.shreejewellers.app.util.FinancialCalculator
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +70,7 @@ private data class JewelleryDraft(
     val stoneWeight: String = "0",
     val deductions: String = "0",
     val purity: String = "22",
+    val photoUri: Uri? = null,
 )
 
 @Composable
@@ -73,6 +82,61 @@ fun LoansScreen() {
     val goldRates by repository.observeGoldRates().collectAsState(initial = emptyList())
     var showCreateLoan by remember { mutableStateOf(false) }
     var showGoldRate by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("ALL") }
+    var fromDate by remember { mutableStateOf("") }
+    var toDate by remember { mutableStateOf("") }
+    var minimumAmount by remember { mutableStateOf("") }
+    var maximumAmount by remember { mutableStateOf("") }
+    var sortOrder by remember { mutableStateOf("Newest first") }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+    val visibleLoans = remember(
+        loans, searchText, statusFilter, fromDate, toDate, minimumAmount, maximumAmount, sortOrder,
+    ) {
+        val query = searchText.trim()
+        val start = parseSearchDate(fromDate)
+        val end = parseSearchDate(toDate)
+        val today = LocalDate.now(ZoneOffset.UTC)
+        loans.asSequence()
+            .filter { row ->
+                query.isBlank() ||
+                    row.loan.loanCode.contains(query, ignoreCase = true) ||
+                    row.customerName.contains(query, ignoreCase = true) ||
+                    row.customerMobile.contains(query, ignoreCase = true) ||
+                    row.customerIdSearch.toString().contains(query, ignoreCase = true)
+            }
+            .filter { row ->
+                when (statusFilter) {
+                    "ALL" -> true
+                    "DUE_SOON" -> row.loan.status == "ACTIVE" &&
+                        !Instant.ofEpochMilli(row.loan.maturityDateEpoch).atZone(ZoneOffset.UTC)
+                            .toLocalDate().isBefore(today) &&
+                        !Instant.ofEpochMilli(row.loan.maturityDateEpoch).atZone(ZoneOffset.UTC)
+                            .toLocalDate().isAfter(today.plusDays(7))
+                    "OVERDUE" -> row.loan.status == "ACTIVE" &&
+                        Instant.ofEpochMilli(row.loan.maturityDateEpoch).atZone(ZoneOffset.UTC)
+                            .toLocalDate().isBefore(today)
+                    else -> row.loan.status.equals(statusFilter, ignoreCase = true)
+                }
+            }
+            .filter { start == null || !Instant.ofEpochMilli(it.loan.registrationDateEpoch)
+                .atZone(ZoneOffset.UTC).toLocalDate().isBefore(start) }
+            .filter { end == null || !Instant.ofEpochMilli(it.loan.registrationDateEpoch)
+                .atZone(ZoneOffset.UTC).toLocalDate().isAfter(end) }
+            .filter { minimumAmount.toDoubleOrNull()?.let { value -> it.loan.principalAmount >= value } ?: true }
+            .filter { maximumAmount.toDoubleOrNull()?.let { value -> it.loan.principalAmount <= value } ?: true }
+            .let { matches ->
+                when (sortOrder) {
+                    "Oldest first" -> matches.sortedBy { it.loan.registrationDateEpoch }
+                    "Amount: high to low" -> matches.sortedByDescending { it.loan.principalAmount }
+                    "Amount: low to high" -> matches.sortedBy { it.loan.principalAmount }
+                    "Customer: A to Z" -> matches.sortedBy { it.customerName.lowercase() }
+                    "Due date: soonest" -> matches.sortedBy { it.loan.maturityDateEpoch }
+                    else -> matches.sortedByDescending { it.loan.registrationDateEpoch }
+                }
+            }.toList()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -86,9 +150,59 @@ fun LoansScreen() {
                 Text("Loans", style = MaterialTheme.typography.headlineMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { showGoldRate = true }) { Text("Gold rate") }
-                    Button(enabled = customers.isNotEmpty(), onClick = { showCreateLoan = true }) {
+                    Button(onClick = { showCreateLoan = true }) {
                         Text("New loan")
                     }
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                label = { Text("Search loan ID, customer, phone or customer ID") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(onClick = { showFilters = true }) { Text("Filters · Sort: $sortOrder") }
+                TextButton(
+                    onClick = {
+                        searchText = ""
+                        statusFilter = "ALL"
+                        fromDate = ""
+                        toDate = ""
+                        minimumAmount = ""
+                        maximumAmount = ""
+                        sortOrder = "Newest first"
+                    },
+                ) { Text("Clear") }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("ALL", "ACTIVE", "DUE_SOON", "OVERDUE", "PENDING", "CLOSED").forEach { status ->
+                    FilterChip(
+                        selected = statusFilter == status,
+                        onClick = { statusFilter = status },
+                        label = {
+                            Text(
+                                when (status) {
+                                    "ALL" -> "All cases"
+                                    "DUE_SOON" -> "Due soon"
+                                    else -> status.lowercase().replaceFirstChar(Char::uppercase)
+                                },
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -102,14 +216,135 @@ fun LoansScreen() {
             }
         }
         if (customers.isEmpty()) {
-            item { Text("Register a customer before creating a loan.") }
+            item { Text("No customers yet. Add one directly from New loan.") }
         }
-        if (loans.isEmpty() && customers.isNotEmpty()) {
-            item { Text("No loans recorded yet.") }
+        if (visibleLoans.isEmpty() && customers.isNotEmpty()) {
+            item {
+                Text(
+                    if (loans.isEmpty()) "No loans recorded yet."
+                    else "No loans match this search or filter.",
+                )
+            }
         }
-        items(loans, key = { it.loan.loanId }) { row ->
+        items(visibleLoans, key = { it.loan.loanId }) { row ->
             LoanCard(row = row, repository = repository, goldRates = goldRates)
         }
+    }
+
+    if (showFilters) {
+        AlertDialog(
+            onDismissRequest = { showFilters = false },
+            title = { Text("Filter and sort loans") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Loan registration date (YYYY-MM-DD)")
+                    OutlinedTextField(
+                        value = fromDate,
+                        onValueChange = { fromDate = it.take(10) },
+                        label = { Text("From date") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = toDate,
+                        onValueChange = { toDate = it.take(10) },
+                        label = { Text("To date") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = minimumAmount,
+                        onValueChange = { minimumAmount = it.filterDecimalInput() },
+                        label = { Text("Minimum loan amount (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = maximumAmount,
+                        onValueChange = { maximumAmount = it.filterDecimalInput() },
+                        label = { Text("Maximum loan amount (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    Text("Sort results", style = MaterialTheme.typography.titleSmall)
+                    OutlinedButton(
+                        onClick = { sortMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(sortOrder) }
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false },
+                    ) {
+                        listOf(
+                            "Newest first",
+                            "Oldest first",
+                            "Amount: high to low",
+                            "Amount: low to high",
+                            "Customer: A to Z",
+                            "Due date: soonest",
+                        ).forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option) },
+                                onClick = {
+                                    sortOrder = option
+                                    sortMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                    if ((fromDate.isNotBlank() && parseSearchDate(fromDate) == null) ||
+                        (toDate.isNotBlank() && parseSearchDate(toDate) == null)
+                    ) {
+                        Text("Enter dates in YYYY-MM-DD format.", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (minimumAmount.toDoubleOrNull()?.let { it < 0 } == true ||
+                        maximumAmount.toDoubleOrNull()?.let { it < 0 } == true
+                    ) {
+                        Text("Amounts must be zero or greater.", color = MaterialTheme.colorScheme.error)
+                    }
+                    val minValue = minimumAmount.toDoubleOrNull()
+                    val maxValue = maximumAmount.toDoubleOrNull()
+                    if (minValue != null && maxValue != null && minValue > maxValue) {
+                        Text("Minimum amount must not exceed maximum amount.", color = MaterialTheme.colorScheme.error)
+                    }
+                    val parsedStart = parseSearchDate(fromDate)
+                    val parsedEnd = parseSearchDate(toDate)
+                    if (parsedStart != null && parsedEnd != null && parsedEnd.isBefore(parsedStart)) {
+                        Text("To date must be on or after the from date.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                val validDates = (fromDate.isBlank() || parseSearchDate(fromDate) != null) &&
+                    (toDate.isBlank() || parseSearchDate(toDate) != null)
+                val validAmounts = (minimumAmount.isBlank() || minimumAmount.toDoubleOrNull() != null) &&
+                    (maximumAmount.isBlank() || maximumAmount.toDoubleOrNull() != null) &&
+                    (minimumAmount.toDoubleOrNull() ?: 0.0) <= (maximumAmount.toDoubleOrNull() ?: Double.MAX_VALUE)
+                val validOrder = parseSearchDate(fromDate)?.let { start ->
+                    parseSearchDate(toDate)?.let { end -> !end.isBefore(start) } ?: true
+                } ?: true
+                TextButton(
+                    enabled = validDates && validAmounts && validOrder,
+                    onClick = { showFilters = false },
+                ) { Text("Done") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        statusFilter = "ALL"
+                        fromDate = ""
+                        toDate = ""
+                        minimumAmount = ""
+                        maximumAmount = ""
+                        sortOrder = "Newest first"
+                    },
+                ) { Text("Reset filters") }
+            },
+        )
     }
 
     if (showCreateLoan) {
@@ -130,6 +365,39 @@ fun LoansScreen() {
     }
 }
 
+private fun parseSearchDate(value: String): LocalDate? =
+    if (value.isBlank()) null else runCatching {
+        LocalDate.parse(value, DateTimeFormatter.ISO_LOCAL_DATE)
+    }.getOrNull()
+
+private fun String.filterDecimalInput(): String {
+    val filtered = filter { it.isDigit() || it == '.' }
+    val decimal = filtered.indexOf('.')
+    return if (decimal < 0) filtered else {
+        filtered.substring(0, decimal + 1) + filtered.substring(decimal + 1).replace(".", "")
+    }
+}
+
+private fun readAttachment(context: Context, uri: Uri): ByteArray {
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("Selected item photo could not be opened.")
+    return input.use { stream ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var totalBytes = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            totalBytes += read
+            require(totalBytes <= AppRepository.MAX_ATTACHMENT_BYTES) {
+                "Each item photo must be 10 MB or smaller."
+            }
+            output.write(buffer, 0, read)
+        }
+        output.toByteArray()
+    }
+}
+
 @Composable
 private fun LoanCard(
     row: com.shreejewellers.app.data.dao.LoanListRow,
@@ -137,6 +405,7 @@ private fun LoanCard(
     goldRates: List<GoldRateEntity>,
 ) {
     val loan = row.loan
+    val businessName = LocalBusinessName.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val payments by remember(repository, loan.loanId) {
@@ -174,6 +443,7 @@ private fun LoanCard(
                                 customerMobile = row.customerMobile,
                                 loanCode = loan.loanCode,
                                 transaction = payment,
+                                businessName = businessName,
                             )
                         }
                     }
@@ -323,21 +593,134 @@ private fun LoanCard(
 }
 
 @Composable
+private fun NewLoanCustomerDialog(
+    repository: AppRepository,
+    onDismiss: () -> Unit,
+    onSaved: (CustomerEntity) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
+    var whatsapp by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Add customer to this loan") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Full name *") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = mobile,
+                    onValueChange = { mobile = it },
+                    label = { Text("Mobile number *") },
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = whatsapp,
+                    onValueChange = { whatsapp = it },
+                    label = { Text("WhatsApp number") },
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("Address") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (saving) CircularProgressIndicator()
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving,
+                onClick = {
+                    if (name.isBlank() || mobile.isBlank()) {
+                        error = "Customer name and mobile number are required."
+                        return@TextButton
+                    }
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val now = System.currentTimeMillis()
+                            val customer = CustomerEntity(
+                                fullName = name.trim(),
+                                mobileNumber = mobile.trim(),
+                                whatsappNumber = whatsapp.trim().ifBlank { null },
+                                address = address.trim(),
+                                city = "",
+                                district = "",
+                                pinCode = "",
+                                registrationDateEpoch = now,
+                            )
+                            val id = repository.addCustomer(customer)
+                            onSaved(customer.copy(customerId = id))
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Customer could not be saved."
+                            saving = false
+                        }
+                    }
+                },
+            ) { Text("Save and use") }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
 private fun CreateLoanDialog(
     customers: List<CustomerEntity>,
     repository: AppRepository,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
-    var selectedCustomer by remember(customers) { mutableStateOf(customers.firstOrNull()) }
+    val context = LocalContext.current
+    var selectedCustomer by remember { mutableStateOf(customers.firstOrNull()) }
     var customerMenu by remember { mutableStateOf(false) }
     var principal by remember { mutableStateOf("") }
+    var showInlineCustomer by remember { mutableStateOf(false) }
+    var showCustomerDocuments by remember { mutableStateOf(false) }
+    var photoTargetIndex by remember { mutableStateOf<Int?>(null) }
     var annualRate by remember { mutableStateOf("") }
     var durationDays by remember { mutableStateOf("90") }
     var jewelleryDrafts by remember { mutableStateOf(listOf(JewelleryDraft())) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val itemPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        val index = photoTargetIndex
+        if (uri != null && index != null) {
+            jewelleryDrafts = jewelleryDrafts.mapIndexed { itemIndex, draft ->
+                if (itemIndex == index) draft.copy(photoUri = uri) else draft
+            }
+        }
+        photoTargetIndex = null
+    }
+    LaunchedEffect(customers) {
+        if (selectedCustomer == null) selectedCustomer = customers.firstOrNull()
+    }
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -359,6 +742,14 @@ private fun CreateLoanDialog(
                                 customerMenu = false
                             },
                         )
+                    }
+                }
+                TextButton(onClick = { showInlineCustomer = true }) {
+                    Text("＋ Add a new customer here")
+                }
+                if (selectedCustomer != null) {
+                    TextButton(onClick = { showCustomerDocuments = true }) {
+                        Text("Customer photos / documents")
                     }
                 }
                 OutlinedTextField(
@@ -397,6 +788,21 @@ private fun CreateLoanDialog(
                         label = { Text("Description *") },
                         singleLine = true,
                     )
+                    OutlinedButton(
+                        onClick = {
+                            photoTargetIndex = index
+                            itemPhotoPicker.launch("image/*")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (draft.photoUri == null) "Add item photo" else "Change item photo")
+                    }
+                    draft.photoUri?.let { photo ->
+                        Text(
+                            "Photo selected: ${photo.lastPathSegment?.substringAfterLast('/') ?: "item image"}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     OutlinedTextField(
                         draft.pieces,
                         { value -> jewelleryDrafts = jewelleryDrafts.mapIndexed { i, item -> if (i == index) item.copy(pieces = value.filter(Char::isDigit).take(4)) else item } },
@@ -515,7 +921,20 @@ private fun CreateLoanDialog(
                     error = null
                     scope.launch {
                         try {
-                            repository.createLoan(loan, items)
+                            val itemAttachments = withContext(Dispatchers.IO) {
+                                jewelleryDrafts.mapIndexed { index, draft ->
+                                    val photo = draft.photoUri ?: return@mapIndexed emptyList()
+                                    val mimeType = context.contentResolver.getType(photo) ?: "image/jpeg"
+                                    listOf(
+                                        LoanItemAttachmentDraft(
+                                            displayName = "Pledged item ${index + 1} photo",
+                                            mimeType = mimeType,
+                                            content = readAttachment(context, photo),
+                                        )
+                                    )
+                                }
+                            }
+                            repository.createLoan(loan, items, itemAttachments)
                             onSaved()
                         } catch (e: Exception) {
                             error = e.message ?: "Loan could not be saved."
@@ -527,6 +946,28 @@ private fun CreateLoanDialog(
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
     )
+
+    if (showInlineCustomer) {
+        NewLoanCustomerDialog(
+            repository = repository,
+            onDismiss = { showInlineCustomer = false },
+            onSaved = { customer ->
+                selectedCustomer = customer
+                showInlineCustomer = false
+            },
+        )
+    }
+
+    if (showCustomerDocuments) {
+        selectedCustomer?.let { customer ->
+            RecordAttachmentsDialog(
+                title = "${customer.fullName} · photos and documents",
+                customerId = customer.customerId,
+                repository = repository,
+                onDismiss = { showCustomerDocuments = false },
+            )
+        }
+    }
 }
 
 @Composable

@@ -36,6 +36,8 @@ Make the change and add or update focused tests for behavior that could regress.
 .\gradlew.bat testDebugUnitTest
 ```
 
+For user-facing changes, update the relevant README or guide and keep [the UI design reference](ui-design.md) and its linked mockup consistent with the implemented behavior.
+
 Then stage only the intended files, commit, push, and create or update a PR:
 
 ```powershell

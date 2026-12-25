@@ -31,6 +31,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +44,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.shreejewellers.app.backup.BackupManager
+import com.shreejewellers.app.data.repository.AppRepository
 import com.shreejewellers.app.security.SecurityManager
+import com.shreejewellers.app.ui.theme.AppColorPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +55,27 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val repository = remember(context) { AppRepository(context) }
+    val savedBusinessName by repository.observeAppSetting(AppRepository.SETTING_BUSINESS_NAME)
+        .collectAsState(initial = AppRepository.DEFAULT_BUSINESS_NAME)
+    val savedPalette by repository.observeAppSetting(AppRepository.SETTING_COLOR_PALETTE)
+        .collectAsState(initial = AppColorPalette.EMERALD.key)
+    val savedSmsTemplate by repository.observeAppSetting(AppRepository.SETTING_SMS_TEMPLATE)
+        .collectAsState(initial = AppRepository.DEFAULT_SMS_TEMPLATE)
+    val savedWhatsAppTemplate by repository.observeAppSetting(AppRepository.SETTING_WHATSAPP_TEMPLATE)
+        .collectAsState(initial = AppRepository.DEFAULT_WHATSAPP_TEMPLATE)
+    var businessName by remember { mutableStateOf(AppRepository.DEFAULT_BUSINESS_NAME) }
+    var smsTemplate by remember { mutableStateOf(AppRepository.DEFAULT_SMS_TEMPLATE) }
+    var whatsAppTemplate by remember { mutableStateOf(AppRepository.DEFAULT_WHATSAPP_TEMPLATE) }
+    LaunchedEffect(savedBusinessName) {
+        businessName = savedBusinessName ?: AppRepository.DEFAULT_BUSINESS_NAME
+    }
+    LaunchedEffect(savedSmsTemplate) {
+        smsTemplate = savedSmsTemplate ?: AppRepository.DEFAULT_SMS_TEMPLATE
+    }
+    LaunchedEffect(savedWhatsAppTemplate) {
+        whatsAppTemplate = savedWhatsAppTemplate ?: AppRepository.DEFAULT_WHATSAPP_TEMPLATE
+    }
     var showBackupPasswordDialog by remember { mutableStateOf(false) }
     var showRestoreConfirmation by remember { mutableStateOf(false) }
     var pendingPassword by remember { mutableStateOf<CharArray?>(null) }
@@ -124,6 +149,135 @@ fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Text("Settings & data protection", style = MaterialTheme.typography.headlineMedium) }
+        item {
+            SettingCard(
+                title = "Store identity",
+                detail = "Choose the name shown in the app and reminder notifications.",
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = businessName,
+                onValueChange = { businessName = it.take(80) },
+                label = { Text("Business name") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Button(
+                enabled = !busy,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        error = null
+                        status = null
+                        try {
+                            repository.saveAppSetting(AppRepository.SETTING_BUSINESS_NAME, businessName)
+                            status = "Business name saved."
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Business name could not be saved."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save business name") }
+        }
+        item {
+            SettingCard(
+                title = "App colors",
+                detail = "Choose a color combination for app screens.",
+            )
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AppColorPalette.values().forEach { palette ->
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                error = null
+                                status = null
+                                try {
+                                    repository.saveAppSetting(
+                                        AppRepository.SETTING_COLOR_PALETTE,
+                                        palette.key,
+                                    )
+                                    status = "${palette.title} theme applied."
+                                } catch (failure: Exception) {
+                                    error = failure.message ?: "Color theme could not be saved."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val selected = savedPalette == palette.key
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("●", color = palette.lightPrimary)
+                            Text("${if (selected) "✓  " else ""}${palette.title}")
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingCard(
+                title = "Reminder message templates",
+                detail = "Edit the default text used when preparing customer SMS and WhatsApp reminders. " +
+                    "Messages open in the selected app for staff review and manual sending.",
+            )
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = smsTemplate,
+                    onValueChange = { smsTemplate = it.take(1000) },
+                    label = { Text("SMS reminder") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                )
+                OutlinedTextField(
+                    value = whatsAppTemplate,
+                    onValueChange = { whatsAppTemplate = it.take(1000) },
+                    label = { Text("WhatsApp reminder") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                )
+                Text(
+                    "Available placeholders: {customerName}, {storeName}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            error = null
+                            status = null
+                            try {
+                                repository.saveAppSetting(
+                                    AppRepository.SETTING_SMS_TEMPLATE,
+                                    smsTemplate,
+                                )
+                                repository.saveAppSetting(
+                                    AppRepository.SETTING_WHATSAPP_TEMPLATE,
+                                    whatsAppTemplate,
+                                )
+                                status = "Reminder message templates saved."
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "Reminder templates could not be saved."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Save reminder messages") }
+            }
+        }
         item {
             SettingCard(
                 title = "Encrypted local database",

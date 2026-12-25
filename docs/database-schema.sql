@@ -1,5 +1,7 @@
 -- Room database version 3. This human-readable schema summary documents the attachment table
 -- added by migration 2 -> 3; it does not declare foreign keys.
+-- Business name, palette, and message-template preferences use application_settings key/value
+-- rows; they do not add columns or require a schema migration.
 
 CREATE TABLE customers (
     customerId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,

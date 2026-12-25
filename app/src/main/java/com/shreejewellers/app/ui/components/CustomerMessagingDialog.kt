@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.shreejewellers.app.data.entity.CustomerEntity
 import com.shreejewellers.app.data.entity.AuditLogEntity
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.ui.theme.LocalBusinessName
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -39,15 +40,12 @@ fun CustomerMessagingDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val businessName = LocalBusinessName.current
     val scope = rememberCoroutineScope()
     var consentGranted by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<List<AuditLogEntity>>(emptyList()) }
-    var message by remember(customer.customerId) {
-        mutableStateOf(
-            "Hello ${customer.fullName}, this is a reminder from Shree Jewellers. " +
-                "Please contact us when convenient."
-        )
-    }
+    var smsMessage by remember(customer.customerId) { mutableStateOf("") }
+    var whatsAppMessage by remember(customer.customerId) { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(true) }
@@ -56,6 +54,12 @@ fun CustomerMessagingDialog(
         try {
             consentGranted = repository.hasCustomerMessageConsent(customer.customerId)
             history = repository.customerMessageHistory(customer.customerId)
+            val defaultSms = repository.getAppSetting(AppRepository.SETTING_SMS_TEMPLATE)
+                ?: AppRepository.DEFAULT_SMS_TEMPLATE
+            val defaultWhatsApp = repository.getAppSetting(AppRepository.SETTING_WHATSAPP_TEMPLATE)
+                ?: AppRepository.DEFAULT_WHATSAPP_TEMPLATE
+            smsMessage = defaultSms.renderReminder(customer.fullName, businessName)
+            whatsAppMessage = defaultWhatsApp.renderReminder(customer.fullName, businessName)
         } catch (failure: Exception) {
             error = failure.message ?: "Messaging settings could not be loaded."
         } finally {
@@ -89,7 +93,8 @@ fun CustomerMessagingDialog(
             error = null
             status = null
             try {
-                val intent = context.messageIntent(customer, channel, message)
+                val draft = if (channel == "SMS") smsMessage else whatsAppMessage
+                val intent = context.messageIntent(customer, channel, draft)
                 check(intent.resolveActivity(context.packageManager) != null) {
                     if (channel == "SMS") "No SMS app is available on this device."
                     else "No app can open this WhatsApp handoff."
@@ -127,9 +132,16 @@ fun CustomerMessagingDialog(
                     Text(if (consentGranted) "Revoke consent" else "I confirm consent; enable messaging")
                 }
                 OutlinedTextField(
-                    value = message,
-                    onValueChange = { message = it },
-                    label = { Text("Message draft") },
+                    value = smsMessage,
+                    onValueChange = { smsMessage = it },
+                    label = { Text("SMS message draft") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                )
+                OutlinedTextField(
+                    value = whatsAppMessage,
+                    onValueChange = { whatsAppMessage = it },
+                    label = { Text("WhatsApp message draft") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                 )
@@ -169,6 +181,10 @@ fun CustomerMessagingDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
 }
+
+private fun String.renderReminder(customerName: String, storeName: String): String =
+    replace("{customerName}", customerName)
+        .replace("{storeName}", storeName)
 
 private fun Context.messageIntent(customer: CustomerEntity, channel: String, message: String): Intent {
     val number = if (channel == "WHATSAPP") {

@@ -24,7 +24,8 @@ class LoanReminderWorker(
     override suspend fun doWork(): Result {
         val loanId = inputData.getLong(KEY_LOAN_ID, -1L)
         if (loanId <= 0L) return Result.failure()
-        val loan = AppRepository(applicationContext).getLoan(loanId) ?: return Result.success()
+        val repository = AppRepository(applicationContext)
+        val loan = repository.getLoan(loanId) ?: return Result.success()
         if (loan.status != "ACTIVE" || loan.isArchived) return Result.success()
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -37,6 +38,8 @@ class LoanReminderWorker(
 
         createNotificationChannel()
         val type = inputData.getString(KEY_TYPE) ?: "due"
+        val businessName = repository.getAppSetting(AppRepository.SETTING_BUSINESS_NAME)
+            ?.takeIf(String::isNotBlank) ?: AppRepository.DEFAULT_BUSINESS_NAME
         val content = when (type) {
             "7-day" -> "A loan maturity is coming up in seven days."
             "1-day" -> "A loan maturity is coming up tomorrow."
@@ -51,7 +54,7 @@ class LoanReminderWorker(
         )
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Shree Jewellers reminder")
+            .setContentTitle("$businessName reminder")
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setContentIntent(openApp)

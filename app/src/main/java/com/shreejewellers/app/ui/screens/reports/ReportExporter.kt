@@ -56,6 +56,7 @@ object ReportExporter {
         endDate: LocalDate,
         rows: List<LedgerReportRow>,
         summary: LedgerReportSummary,
+        businessName: String,
     ) {
         val document = PdfDocument()
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -104,7 +105,7 @@ object ReportExporter {
         }
 
         try {
-            addLine("Shree Jewellers - Ledger report", titlePaint)
+            addLine("$businessName - Ledger report", titlePaint)
             addLine("Period: $startDate to $endDate", bodyPaint)
             addLine("Disbursed: ${amount(summary.disbursed.toDouble())}", bodyPaint)
             addLine("Principal collected, net: ${amount(summary.principalCollected.toDouble())}", bodyPaint)

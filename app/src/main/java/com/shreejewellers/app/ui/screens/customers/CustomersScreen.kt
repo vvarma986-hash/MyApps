@@ -52,6 +52,8 @@ fun CustomersScreen() {
     var messagingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val loans by remember(repository) { repository.observeLoans() }.collectAsState(initial = emptyList())
+    var loanHistoryCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     val customersFlow = remember(repository, searchText, showArchived) {
         if (showArchived) repository.observeArchivedCustomers(searchText)
         else repository.observeCustomers(searchText)
@@ -80,7 +82,7 @@ fun CustomersScreen() {
             OutlinedTextField(
                 value = searchText,
                 onValueChange = { searchText = it },
-                label = { Text("Search name or mobile") },
+                label = { Text("Search name, mobile or customer ID") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -126,6 +128,7 @@ fun CustomersScreen() {
                             ) { Text("Restore") }
                         } else {
                             TextButton(onClick = { editingCustomer = customer }) { Text("Edit") }
+                            TextButton(onClick = { loanHistoryCustomer = customer }) { Text("Loan history") }
                             TextButton(onClick = { attachmentCustomer = customer }) { Text("Photos / files") }
                             TextButton(onClick = { messagingCustomer = customer }) { Text("Message") }
                             TextButton(onClick = { archiveTarget = customer }) { Text("Archive") }
@@ -184,6 +187,51 @@ fun CustomersScreen() {
             customerId = customer.customerId,
             repository = repository,
             onDismiss = { attachmentCustomer = null },
+        )
+    }
+
+    loanHistoryCustomer?.let { customer ->
+        val customerLoans = loans.filter { it.loan.customerId == customer.customerId }
+            .sortedByDescending { it.loan.registrationDateEpoch }
+        AlertDialog(
+            onDismissRequest = { loanHistoryCustomer = null },
+            title = { Text("${customer.fullName} · loan history") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (customerLoans.isEmpty()) {
+                        Text("No loan cases are recorded for this customer.")
+                    } else {
+                        customerLoans.forEach { row ->
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(row.loan.loanCode, style = MaterialTheme.typography.titleSmall)
+                                    Text("Status: ${row.loan.status}")
+                                    Text("Principal: ₹${"%.2f".format(java.util.Locale.US, row.loan.principalAmount)}")
+                                    Text(
+                                        "Registered: " +
+                                            java.time.Instant.ofEpochMilli(row.loan.registrationDateEpoch)
+                                                .atZone(java.time.ZoneOffset.UTC).toLocalDate(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { loanHistoryCustomer = null }) { Text("Done") }
+            },
         )
     }
 

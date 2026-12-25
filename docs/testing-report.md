@@ -20,11 +20,12 @@ GitHub Actions runs `testDebugUnitTest`, assembles the debug app and compiles in
 
 ## Verification status in this workspace
 
-The following checks passed locally with Android SDK Platform 35:
+The following checks passed locally with Android SDK Platform 35 for the current feature implementation:
 
 - `testDebugUnitTest`: 10 tests passed; no failures, errors, or skipped tests.
 - `connectedDebugAndroidTest`: the version 2-to-3 attachment migration test passed on an Android 35 emulator.
-- `assembleDebug`: debug APK assembled successfully.
+- `:app:compileDebugKotlin`: Kotlin compilation passed.
+- `assembleDebug`: debug APK assembled successfully at `app/build/outputs/apk/debug/app-debug.apk`.
 - `assembleDebugAndroidTest`: instrumentation-test APK compiled and assembled successfully.
 
 The instrumentation test requires a running emulator or connected device; GitHub Actions currently compiles it but does not execute it.
@@ -35,8 +36,9 @@ The instrumentation test requires a running emulator or connected device; GitHub
 - SQLCipher/Room persistence and app restart behavior on a device
 - Customer, loan, payment, and settlement user workflows
 - End-to-end encrypted backup/restore on a physical device
-- Reminder delivery, notification permissions, camera/gallery import, and attachment backup round-trip
+- Reminder delivery, notification permissions, photo/document picker behavior, and attachment backup round-trip
 - Consent, SMS/WhatsApp handoffs, report UI, PDF receipt/report output on a device
+- Loan search/filter/sort, customer-wise history, editable app settings, and inline customer/item-photo creation on a device
 - Independent financial/accounting, privacy, security, or production-readiness review
 
 Do not treat passing calculator unit tests or a successful APK build as production certification.

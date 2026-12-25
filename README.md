@@ -8,8 +8,11 @@ This is an active prototype, not a production-certified financial system. Do not
 
 ## Current functionality
 
-- Customer registration, persistent listing and name/mobile search
-- Loan creation with multiple pledged jewellery items
+- Customer registration, persistent listing, and search by name, mobile number, or customer ID
+- Loan creation with multiple pledged jewellery items and inline customer creation
+- Unique loan references, item photos, customer documents, and customer-wise loan history
+- Loan search across cases by loan reference, customer name, phone, or customer ID
+- Loan filters for status, registration date range, and principal amount; sorting by date, amount, customer, or due date
 - Manual historical gold-rate entry and latest-rate collateral estimate/risk warnings
 - Loan disbursement, daily simple-interest accrual using actual elapsed days / actual-365
 - Interest-only and principal payment entry with balance checks
@@ -24,7 +27,10 @@ This is an active prototype, not a production-certified financial system. Do not
 - Customer and pledged-jewellery photo/PDF attachments stored in the SQLCipher-encrypted database and included in database backups
 - Date-filtered ledger summaries with net reversals and CSV/PDF exports
 - Scheduled local maturity notifications, plus consent-gated SMS/WhatsApp drafts with handoff history
+- Configurable in-app business name, four color palettes, and editable SMS/WhatsApp reminder templates
 - Ten JVM tests across financial calculations, PIN hashing, and ledger report summaries
+
+See the [end-to-end user guide](docs/user-guide.md), [UI and workflow design](docs/ui-design.md), and [visual mockup](loan-app-ui-mockup.svg).
 
 ## Known gaps
 
@@ -33,9 +39,9 @@ This is an active prototype, not a production-certified financial system. Do not
 - Actual/365 simple interest is the only supported calculation method, as selected; it may not match every contract
 - Reports are operational summaries, not accounting reconciliation or statutory reports
 - Historical gold valuation selection, configurable collateral-risk thresholds, and background risk checks
-- PDF receipt/report rendering, reminder delivery, attachment backup round-trip, and messaging handoff need device testing
-- UI, device install/update, and disaster-recovery tests; the new migration instrumentation test still needs to run
-- Independent finance/accounting, privacy, security, and production-readiness review
+- PDF receipt/report rendering, reminder delivery, photo/document selection, and attachment backup round-trip need device testing
+- Search/filter, settings, messaging, and loan-creation workflows need device smoke tests
+- UI, device install/update, and disaster-recovery tests; independent financial/accounting, privacy, security, and production-readiness review
 
 The loan form accepts an **annual simple-interest rate** and uses actual elapsed days over a 365-day year, rounding each accrued interval to paise. This may not match your loan agreements or local requirements; verify contract rules with a qualified financial/accounting professional.
 
@@ -52,6 +58,11 @@ To build a release APK:
 ```powershell
 .\gradlew.bat assembleRelease
 ```
+
+For direct phone installation during development, build the debug APK with
+`.\gradlew.bat assembleDebug`. The file is written to
+`app/build/outputs/apk/debug/app-debug.apk`; see [installation instructions](docs/installation.md)
+for transfer and sideloading notes.
 
 GitHub Actions runs unit tests and assembles the debug app and instrumentation tests on feature-branch pushes and pull requests to `main`. Successful runs provide an installable debug APK artifact for 7 days. The local test command requires an installed Android SDK; see [the testing report](docs/testing-report.md) for what is and is not covered.
 

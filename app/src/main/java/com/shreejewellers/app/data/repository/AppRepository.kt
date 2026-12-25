@@ -23,6 +23,12 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
+data class LoanItemAttachmentDraft(
+    val displayName: String,
+    val mimeType: String,
+    val content: ByteArray,
+)
+
 class AppRepository(context: Context) {
     private val db = AppDatabase.getInstance(context)
 
@@ -43,7 +49,34 @@ class AppRepository(context: Context) {
     suspend fun getAttachment(attachmentId: Long): RecordAttachmentEntity? =
         withContext(Dispatchers.IO) { db.attachmentDao().findById(attachmentId) }
 
-    fun observeLoans(): Flow<List<LoanListRow>> = db.loanDao().observeActiveWithCustomers()
+    fun observeLoans(): Flow<List<LoanListRow>> = db.loanDao().observeAllWithCustomers()
+
+    fun observeAppSetting(key: String): Flow<String?> = db.settingsDao().observeValue(key)
+
+    suspend fun getAppSetting(key: String): String? =
+        withContext(Dispatchers.IO) { db.settingsDao().readValue(key) }
+
+    suspend fun saveAppSetting(key: String, value: String): Unit = withContext(Dispatchers.IO) {
+        require(key in APP_SETTING_KEYS) { "Unsupported application setting." }
+        val normalized = when (key) {
+            SETTING_BUSINESS_NAME -> value.trim().take(80).ifBlank {
+                throw IllegalArgumentException("Business name cannot be empty.")
+            }
+            SETTING_COLOR_PALETTE -> value.takeIf { it in COLOR_PALETTES }
+                ?: throw IllegalArgumentException("Choose a supported color palette.")
+            SETTING_SMS_TEMPLATE, SETTING_WHATSAPP_TEMPLATE -> value.trim().take(1000).ifBlank {
+                throw IllegalArgumentException("Reminder message cannot be empty.")
+            }
+            else -> throw IllegalArgumentException("Unsupported application setting.")
+        }
+        db.settingsDao().upsert(
+            AppSettingEntity(
+                key = key,
+                value = normalized,
+                updatedAtEpoch = System.currentTimeMillis(),
+            )
+        )
+    }
 
     suspend fun getLoan(loanId: Long): LoanEntity? =
         withContext(Dispatchers.IO) { db.loanDao().findById(loanId) }
@@ -320,7 +353,11 @@ class AppRepository(context: Context) {
     suspend fun createLoan(loan: LoanEntity, jewelleryItem: JewelleryItemEntity?): Long =
         createLoan(loan, listOfNotNull(jewelleryItem))
 
-    suspend fun createLoan(loan: LoanEntity, jewelleryItems: List<JewelleryItemEntity>): Long =
+    suspend fun createLoan(
+        loan: LoanEntity,
+        jewelleryItems: List<JewelleryItemEntity>,
+        itemAttachments: List<List<LoanItemAttachmentDraft>> = emptyList(),
+    ): Long =
         withContext(Dispatchers.IO) {
             require(loan.principalAmount.isFinite() && loan.principalAmount > 0.0) {
                 "Principal must be greater than zero."
@@ -343,14 +380,51 @@ class AppRepository(context: Context) {
                 require(jewelleryItem.purity in 1..24) { "Purity must be between 1K and 24K." }
             }
             require(jewelleryItems.isNotEmpty()) { "Add at least one jewellery item." }
+            require(itemAttachments.isEmpty() || itemAttachments.size == jewelleryItems.size) {
+                "Each item photo must match an item in this loan."
+            }
+            itemAttachments.flatten().forEach { attachment ->
+                require(attachment.displayName.isNotBlank() && attachment.displayName.length <= 255) {
+                    "Attachment name must contain 1 to 255 characters."
+                }
+                require(attachment.mimeType.startsWith("image/") || attachment.mimeType == "application/pdf") {
+                    "Only images and PDF documents are supported."
+                }
+                require(attachment.content.isNotEmpty() && attachment.content.size <= MAX_ATTACHMENT_BYTES) {
+                    "Attachment must be between 1 byte and 10 MB."
+                }
+            }
             db.withTransaction {
                 val customer = checkNotNull(db.customerDao().findById(loan.customerId)) {
                     "Select an existing customer."
                 }
                 check(!customer.archived) { "Restore this customer before creating a loan." }
                 val loanId = db.loanDao().insert(loan)
-                jewelleryItems.forEach { jewelleryItem ->
-                    db.jewelleryItemDao().insert(jewelleryItem.copy(loanId = loanId))
+                jewelleryItems.forEachIndexed { index, jewelleryItem ->
+                    val itemId = db.jewelleryItemDao().insert(jewelleryItem.copy(loanId = loanId))
+                    itemAttachments.getOrNull(index).orEmpty().forEach { attachment ->
+                        val now = System.currentTimeMillis()
+                        db.attachmentDao().insert(
+                            RecordAttachmentEntity(
+                                jewelleryItemId = itemId,
+                                customerId = null,
+                                displayName = attachment.displayName.trim(),
+                                mimeType = attachment.mimeType,
+                                byteSize = attachment.content.size.toLong(),
+                                content = attachment.content,
+                                createdAtEpoch = now,
+                            )
+                        )
+                        db.auditLogDao().insert(
+                            AuditLogEntity(
+                                entityType = "JEWELLERY_ATTACHMENT",
+                                entityId = itemId,
+                                action = "ATTACHMENT_ADDED",
+                                message = "Added ${attachment.displayName.trim()} to jewellery item $itemId.",
+                                createdAtEpoch = now,
+                            )
+                        )
+                    }
                 }
                 db.transactionDao().insert(
                     LoanTransactionEntity(
@@ -548,6 +622,22 @@ class AppRepository(context: Context) {
 
     companion object {
         const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+        const val SETTING_BUSINESS_NAME = "business_name"
+        const val SETTING_COLOR_PALETTE = "color_palette"
+        const val SETTING_SMS_TEMPLATE = "sms_reminder_template"
+        const val SETTING_WHATSAPP_TEMPLATE = "whatsapp_reminder_template"
+        const val DEFAULT_BUSINESS_NAME = "Shree Jewellers"
+        const val DEFAULT_SMS_TEMPLATE =
+            "Hello {customerName}, this is a payment reminder from {storeName}. Please contact us when convenient."
+        const val DEFAULT_WHATSAPP_TEMPLATE =
+            "Hello {customerName}, this is a payment reminder from {storeName}. Please contact us when convenient."
+        private val COLOR_PALETTES = setOf("emerald", "navy", "plum", "terracotta")
+        private val APP_SETTING_KEYS = setOf(
+            SETTING_BUSINESS_NAME,
+            SETTING_COLOR_PALETTE,
+            SETTING_SMS_TEMPLATE,
+            SETTING_WHATSAPP_TEMPLATE,
+        )
         private fun messageConsentKey(customerId: Long) = "customer_message_consent_$customerId"
 
         private fun validateCustomer(customer: CustomerEntity) {

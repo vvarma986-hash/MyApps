@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.shreejewellers.app.data.dao.LedgerReportRow
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.ui.theme.LocalBusinessName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +46,7 @@ fun ReportsScreen() {
     val context = LocalContext.current
     val repository = remember(context) { AppRepository(context) }
     val scope = rememberCoroutineScope()
+    val businessName = LocalBusinessName.current
     val customers = repository.observeCustomerCount().collectAsState(initial = 0).value
     val loans = repository.observeLoanCount().collectAsState(initial = 0).value
     val transactions = repository.observeTransactionCount().collectAsState(initial = 0).value
@@ -74,7 +76,7 @@ fun ReportsScreen() {
                     val output = context.contentResolver.openOutputStream(uri, "wt")
                         ?: throw IllegalStateException("Could not open the selected export destination.")
                     output.use {
-                        if (pdf) ReportExporter.writePdf(it, start, end, rows, totals)
+                        if (pdf) ReportExporter.writePdf(it, start, end, rows, totals, businessName)
                         else ReportExporter.writeCsv(it, start, end, rows, totals)
                     }
                 }

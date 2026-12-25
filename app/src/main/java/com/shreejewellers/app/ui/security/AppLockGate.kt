@@ -38,6 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.shreejewellers.app.security.SecurityManager
+import com.shreejewellers.app.ui.theme.LocalBusinessName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -51,6 +52,7 @@ fun AppLockGate(
     content: @Composable () -> Unit,
 ) {
     val context = activity.applicationContext
+    val businessName = LocalBusinessName.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasPin by remember { mutableStateOf(SecurityManager.hasAppPin(context)) }
@@ -194,6 +196,7 @@ fun AppLockGate(
                         onClick = {
                             requestAuthentication(
                                 activity = activity,
+                                title = "Unlock $businessName",
                                 allowDeviceCredential = false,
                                 onSuccess = {
                                     unlocked = true
@@ -210,6 +213,7 @@ fun AppLockGate(
                     onClick = {
                         requestAuthentication(
                             activity = activity,
+                            title = "Unlock $businessName",
                             allowDeviceCredential = true,
                             onSuccess = {
                                 resettingPin = true
@@ -246,6 +250,7 @@ private fun PinField(
 
 private fun requestAuthentication(
     activity: FragmentActivity,
+    title: String,
     allowDeviceCredential: Boolean,
     onSuccess: () -> Unit,
     onFailure: (String) -> Unit,
@@ -264,7 +269,7 @@ private fun requestAuthentication(
         },
     )
     val builder = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Unlock Shree Jewellers")
+        .setTitle(title)
         .setSubtitle(
             if (allowDeviceCredential) "Verify your phone's screen lock to reset the app PIN."
             else "Confirm your identity to continue.",

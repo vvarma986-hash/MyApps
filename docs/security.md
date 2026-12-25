@@ -14,14 +14,16 @@
 - Restore keeps a private copy of the previous encrypted database and its key before replacement.
 - Customer and pledged-jewellery photos/PDFs are stored as database BLOBs inside SQLCipher. Database backups therefore include attachments under the backup's AES-GCM encryption.
 - Loan reminders are local notifications with generic lock-screen text; customer messaging requires recorded consent and opens a draft for manual review/send.
+- Business name, color palette, and SMS/WhatsApp reminder templates are stored in the encrypted local database. Reminder templates support customer and store-name placeholders; the app does not send messages automatically.
+- Android biometric authentication is only an optional local app-unlock mechanism. The app does not capture or store customer fingerprints or use a phone fingerprint sensor to identify a borrower.
 
 ## Important limitations
 
 - Backup/restore has not been tested end-to-end on a physical phone; verify round-trip recovery using dummy data first.
 - The internal restore-safety copy has no user-facing recovery browser.
-- Reminder delivery, file-picker/camera behavior, PDF previews, and attachment backup/restore have not been verified on a physical phone.
+- Reminder delivery, photo/document picker behavior, PDF previews, and attachment backup/restore have not been verified on a physical phone.
 - Messaging history records that a handoff was prepared; it cannot prove the message was sent or received.
 - Financial ledger integrity, migrations, multi-user access, and recovery have not received an independent security audit.
-- The attachment migration instrumentation test has been added but still needs to run on an emulator/device; no independent security review has been completed.
+- The version 2-to-3 attachment migration test passed on an Android 35 emulator in the recorded verification; continue testing migrations on supported devices. No independent security review has been completed.
 
 Do not treat this prototype as a secure production financial system. No software can guarantee absolute protection from device loss, factory reset, hardware failure, malware, or someone with sufficient device-level access. Establish a tested external backup and recovery process before entering real records.

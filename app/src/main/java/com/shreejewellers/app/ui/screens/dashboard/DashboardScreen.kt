@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.ui.theme.LocalBusinessName
 import com.shreejewellers.app.util.LoanBalance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,6 +42,7 @@ fun DashboardScreen(
     onOpenLoans: () -> Unit,
     onOpenReports: () -> Unit,
 ) {
+    val businessName = LocalBusinessName.current
     val context = LocalContext.current
     val repository = remember(context) { AppRepository(context) }
     val customerCount = repository.observeCustomerCount().collectAsState(initial = 0).value
@@ -78,7 +80,7 @@ fun DashboardScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("SHREE JEWELLERS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(businessName.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text("Business overview", style = MaterialTheme.typography.headlineMedium)
                 Text("Loan portfolio and customer activity", style = MaterialTheme.typography.bodyMedium)
             }
@@ -129,8 +131,8 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Button(onClick = onOpenLoans, modifier = Modifier.weight(1f)) { Text("+ New loan") }
                 Button(onClick = onOpenCustomers, modifier = Modifier.weight(1f)) { Text("Customers") }
-                Button(onClick = onOpenLoans, modifier = Modifier.weight(1f)) { Text("Loans") }
             }
             TextButton(onClick = onOpenReports) { Text("Open ledger reports") }
         }
