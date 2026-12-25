@@ -10,17 +10,28 @@ Run the suite from the repository root on Windows:
 .\gradlew.bat testDebugUnitTest
 ```
 
+Run the Room migration instrumentation test with an emulator or connected device:
+
+```powershell
+.\gradlew.bat connectedDebugAndroidTest
+```
+
 GitHub Actions runs `testDebugUnitTest`, assembles the debug app and compiles instrumentation tests when code is pushed to a `feature/**` branch and for pull requests targeting `main`. Successful runs publish an installable debug APK artifact for 7 days. Instrumentation tests are compiled, not automatically run on a device.
 
 ## Verification status in this workspace
 
-The test command could not run here because no Android SDK is configured (`ANDROID_HOME` or `local.properties` is missing). This is an environment setup issue, not a reported test failure. Configure Android SDK Platform 35 and rerun the command before relying on local results. CI installs the SDK on its runner.
+The following checks passed locally with Android SDK Platform 35:
 
-An Android instrumentation test for the version 2-to-3 attachment migration is present in `AppDatabaseMigrationTest.kt`. It requires an emulator or connected device and has not yet been executed.
+- `testDebugUnitTest`: 10 tests passed; no failures, errors, or skipped tests.
+- `connectedDebugAndroidTest`: the version 2-to-3 attachment migration test passed on an Android 35 emulator.
+- `assembleDebug`: debug APK assembled successfully.
+- `assembleDebugAndroidTest`: instrumentation-test APK compiled and assembled successfully.
+
+The instrumentation test requires a running emulator or connected device; GitHub Actions currently compiles it but does not execute it.
 
 ## Not covered by the current automated tests
 
-- Android instrumentation/UI tests and physical-device or emulator smoke tests
+- Android UI tests and physical-device smoke tests
 - SQLCipher/Room persistence and app restart behavior on a device
 - Customer, loan, payment, and settlement user workflows
 - End-to-end encrypted backup/restore on a physical device

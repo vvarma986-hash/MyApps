@@ -169,29 +169,29 @@ fun CustomersScreen() {
                         } catch (failure: Exception) {
                             error = failure.message ?: "Customer could not be archived."
                         }
-
-                        attachmentCustomer?.let { customer ->
-                            RecordAttachmentsDialog(
-                                title = "${customer.fullName} · photos and documents",
-                                customerId = customer.customerId,
-                                repository = repository,
-                                onDismiss = { attachmentCustomer = null },
-                            )
-                        }
-
-                        messagingCustomer?.let { customer ->
-                            CustomerMessagingDialog(
-                                customer = customer,
-                                repository = repository,
-                                onDismiss = { messagingCustomer = null },
-                            )
-                        }
                     }
                 }) { Text("Archive") }
             },
             dismissButton = {
                 TextButton(onClick = { archiveTarget = null }) { Text("Cancel") }
             },
+        )
+    }
+
+    attachmentCustomer?.let { customer ->
+        RecordAttachmentsDialog(
+            title = "${customer.fullName} · photos and documents",
+            customerId = customer.customerId,
+            repository = repository,
+            onDismiss = { attachmentCustomer = null },
+        )
+    }
+
+    messagingCustomer?.let { customer ->
+        CustomerMessagingDialog(
+            customer = customer,
+            repository = repository,
+            onDismiss = { messagingCustomer = null },
         )
     }
 }
