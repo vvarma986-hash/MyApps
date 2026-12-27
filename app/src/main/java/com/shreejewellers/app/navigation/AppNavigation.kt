@@ -5,21 +5,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Help
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,7 +86,11 @@ private object AppRoutes {
     const val SETTINGS = "settings"
 }
 
-private data class DrawerEntry(val title: String, val route: String)
+private data class DrawerEntry(
+    val title: String,
+    val route: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,17 +163,15 @@ fun AppNavigation() {
     )
 
     val drawerEntries = listOf(
-        DrawerEntry("Home", AppRoutes.HOME),
-        DrawerEntry("Register new loan", AppRoutes.NEW_LOAN),
-        DrawerEntry("Customers & loan history", AppRoutes.CUSTOMERS),
-        DrawerEntry("Loan cases", AppRoutes.LOANS),
-        DrawerEntry("Payments & settlement", AppRoutes.PAYMENTS),
-        DrawerEntry("Due & reminders", AppRoutes.DUE),
-        DrawerEntry("Reports", AppRoutes.REPORTS),
-        DrawerEntry("Receipts", AppRoutes.RECEIPTS),
-        DrawerEntry("Jewellery & valuation", AppRoutes.JEWELLERY),
-        DrawerEntry("Data backup & restore", AppRoutes.BACKUP),
-        DrawerEntry("Settings", AppRoutes.SETTINGS),
+        DrawerEntry("Home", AppRoutes.HOME, Icons.Filled.Home),
+        DrawerEntry("Register New Loan", AppRoutes.NEW_LOAN, Icons.Filled.PersonAdd),
+        DrawerEntry("Search Records", AppRoutes.LOANS, Icons.Filled.Search),
+        DrawerEntry("Collect Payment", AppRoutes.PAYMENTS, Icons.Filled.Payments),
+        DrawerEntry("Loan Alerts", AppRoutes.DUE, Icons.Filled.Notifications),
+        DrawerEntry("Reports", AppRoutes.REPORTS, Icons.Filled.Assessment),
+        DrawerEntry("Receipts", AppRoutes.RECEIPTS, Icons.Filled.ReceiptLong),
+        DrawerEntry("Backup & Restore", AppRoutes.BACKUP, Icons.Filled.Backup),
+        DrawerEntry("Settings", AppRoutes.SETTINGS, Icons.Filled.Settings),
     )
 
     ModalNavigationDrawer(
@@ -174,7 +188,13 @@ fun AppNavigation() {
                     drawerEntries.forEach { entry ->
                         NavigationDrawerItem(
                             label = { Text(entry.title) },
+                            icon = { Icon(entry.icon, contentDescription = null) },
                             selected = currentRoute == entry.route,
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
                             onClick = {
                                 scope.launch { drawerState.close() }
                                 openRoute(navController, entry.route)
@@ -184,6 +204,7 @@ fun AppNavigation() {
                     }
                     NavigationDrawerItem(
                         label = { Text("Help & user guide") },
+                        icon = { Icon(Icons.Filled.Help, contentDescription = null) },
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
@@ -193,6 +214,7 @@ fun AppNavigation() {
                     )
                     NavigationDrawerItem(
                         label = { Text("About application") },
+                        icon = { Icon(Icons.Filled.Info, contentDescription = null) },
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
@@ -207,10 +229,31 @@ fun AppNavigation() {
         Scaffold(
             topBar = {
                 CenterAlignedTopAppBar(
-                    title = { Text(businessName) },
+                    title = {
+                        androidx.compose.foundation.layout.Row(
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Filled.Diamond,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                            )
+                            androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(horizontal = 3.dp))
+                            Text(
+                                businessName,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Open navigation menu")
+                            Icon(
+                                Icons.Filled.Menu,
+                                contentDescription = "Open navigation menu",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                            )
                         }
                     },
                     actions = {
@@ -222,16 +265,20 @@ fun AppNavigation() {
                             },
                         ) {
                             IconButton(onClick = { openRoute(navController, AppRoutes.DUE) }) {
-                                Icon(Icons.Filled.Notifications, contentDescription = "Open due and reminder alerts")
+                                Icon(
+                                    Icons.Filled.Notifications,
+                                    contentDescription = "Open due and reminder alerts",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                )
                             }
                         }
                     },
-                )
-            },
-            floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = { openRoute(navController, AppRoutes.NEW_LOAN) },
-                    content = { Text("Register new loan") },
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                        actionIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 )
             },
         ) { innerPadding ->

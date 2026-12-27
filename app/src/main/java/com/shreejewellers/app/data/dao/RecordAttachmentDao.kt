@@ -35,6 +35,12 @@ interface RecordAttachmentDao {
     @Query("SELECT * FROM record_attachments WHERE attachmentId = :attachmentId LIMIT 1")
     suspend fun findById(attachmentId: Long): RecordAttachmentEntity?
 
+    @Query("SELECT * FROM record_attachments WHERE customerId = :customerId ORDER BY createdAtEpoch DESC")
+    suspend fun getForCustomer(customerId: Long): List<RecordAttachmentEntity>
+
+    @Query("SELECT * FROM record_attachments WHERE jewelleryItemId = :itemId ORDER BY createdAtEpoch DESC")
+    suspend fun getForJewelleryItem(itemId: Long): List<RecordAttachmentEntity>
+
     @Query("DELETE FROM record_attachments WHERE attachmentId = :attachmentId")
     suspend fun delete(attachmentId: Long): Int
 }

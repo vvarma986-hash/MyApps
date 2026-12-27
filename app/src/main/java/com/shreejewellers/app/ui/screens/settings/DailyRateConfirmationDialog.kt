@@ -46,10 +46,12 @@ fun DailyRateConfirmationDialog(
 
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("Confirm today's gold & silver rates") },
+        title = { Text("CONFIRM TODAY'S RATES") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Date: $today")
+                Text("Today's Date: $today")
+                Text("Last confirmed gold: ₹$savedGoldRate per gram")
+                Text("Last confirmed silver: ₹$savedSilverRate per gram")
                 OutlinedTextField(
                     value = gold,
                     onValueChange = { gold = it.filter { char -> char.isDigit() || char == '.' } },

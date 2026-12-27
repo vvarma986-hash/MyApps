@@ -63,6 +63,11 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import com.shreejewellers.app.security.SecurityManager
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 
 private data class JewelleryDraft(
     val metalType: String = "GOLD",
@@ -475,6 +480,7 @@ private fun LoanCard(
     var showPayment by remember { mutableStateOf(false) }
     var showSettlement by remember { mutableStateOf(false) }
     var showDisbursement by remember { mutableStateOf(false) }
+    var showEditVerification by remember { mutableStateOf(false) }
     var attachmentItem by remember { mutableStateOf<JewelleryItemEntity?>(null) }
     var showCustomerMessage by remember { mutableStateOf(false) }
     var transactionToReverse by remember { mutableStateOf<com.shreejewellers.app.data.entity.LoanTransactionEntity?>(null) }
@@ -514,6 +520,58 @@ private fun LoanCard(
                 } catch (failure: Exception) {
                     receiptError = failure.message ?: "PDF receipt could not be saved."
                 }
+            }
+        }
+    }
+
+    val dossierLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            receiptStatus = null
+            receiptError = null
+            try {
+                val dossierCustomer = withContext(Dispatchers.IO) {
+                    repository.getCustomer(loan.customerId)
+                } ?: throw IllegalStateException("Customer record not found.")
+                val dossierItems = withContext(Dispatchers.IO) {
+                    repository.getJewelleryItems(loan.loanId)
+                }
+                val dossierTransactions = withContext(Dispatchers.IO) {
+                    repository.getLoanTransactions(loan.loanId)
+                }
+                val dossierAudit = withContext(Dispatchers.IO) {
+                    repository.getLoanAuditHistory(loan.loanId)
+                }
+                val customerAttachments = withContext(Dispatchers.IO) {
+                    repository.getCustomerAttachments(loan.customerId)
+                }
+                val jewelleryAttachments = withContext(Dispatchers.IO) {
+                    dossierItems.associate { item ->
+                        item.itemId to repository.getJewelleryAttachments(item.itemId)
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IllegalStateException("Could not open the dossier destination.")
+                    output.use {
+                        CompleteLoanDossierExporter.writePdf(
+                            output = it,
+                            businessName = businessName,
+                            customer = dossierCustomer,
+                            loan = loan,
+                            jewelleryItems = dossierItems,
+                            transactions = dossierTransactions,
+                            auditHistory = dossierAudit,
+                            customerAttachments = customerAttachments,
+                            jewelleryAttachments = jewelleryAttachments,
+                        )
+                    }
+                }
+                receiptStatus = "Complete loan dossier saved."
+            } catch (failure: Exception) {
+                receiptError = failure.message ?: "Complete loan dossier could not be saved."
             }
         }
     }
@@ -695,6 +753,14 @@ private fun LoanCard(
                         }
                     }
                 }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { dossierLauncher.launch("LOAN-${loan.loanCode}-DOSSIER.pdf") }) {
+                    Text("Export complete loan file")
+                }
+                TextButton(onClick = { showEditVerification = true }) {
+                    Text("Edit details")
+                }
+            }
             receiptError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             receiptStatus?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
@@ -755,6 +821,18 @@ private fun LoanCard(
         )
     }
 
+    if (showEditVerification) {
+        SecureLoanEditDialog(
+            loan = loan,
+            repository = repository,
+            onDismiss = { showEditVerification = false },
+            onSaved = {
+                showEditVerification = false
+                receiptStatus = "Loan correction recorded."
+            },
+        )
+    }
+
     if (showCustomerMessage && customer != null) {
         CustomerMessagingDialog(
             customer = customer,
@@ -762,6 +840,129 @@ private fun LoanCard(
             onDismiss = { showCustomerMessage = false },
         )
     }
+}
+
+@Composable
+private fun SecureLoanEditDialog(
+    loan: LoanEntity,
+    repository: AppRepository,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var principal by remember(loan.principalPaise, loan.principalAmount) {
+        mutableStateOf((loan.principalPaise?.let { BigDecimal.valueOf(it, 2) }
+            ?: BigDecimal.valueOf(loan.principalAmount)).toPlainString())
+    }
+    var reason by remember { mutableStateOf("") }
+    var verified by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Verify to edit") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!verified) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter(Char::isDigit).take(6) },
+                        label = { Text("Existing six-digit PIN") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                    )
+                    if (activity != null) {
+                        TextButton(onClick = {
+                            val prompt = BiometricPrompt(
+                                activity,
+                                ContextCompat.getMainExecutor(activity),
+                                object : BiometricPrompt.AuthenticationCallback() {
+                                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                        verified = true
+                                        error = null
+                                    }
+                                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                                        error = errString.toString()
+                                    }
+                                },
+                            )
+                            val info = BiometricPrompt.PromptInfo.Builder()
+                                .setTitle("Verify to edit")
+                                .setSubtitle("Authenticate to unlock this editing session.")
+                                .setNegativeButtonText("Use PIN")
+                                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                                .build()
+                            prompt.authenticate(info)
+                        }) { Text("Use fingerprint") }
+                    }
+                    Button(onClick = {
+                        scope.launch {
+                            val valid = withContext(Dispatchers.IO) {
+                                SecurityManager.verifyAppPin(context, pin.toCharArray())
+                            }
+                            if (valid) {
+                                verified = true
+                                error = null
+                            } else {
+                                error = "Incorrect PIN."
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Verify PIN") }
+                } else {
+                    Text("Editing session authorized")
+                    OutlinedTextField(
+                        value = principal,
+                        onValueChange = { principal = it.filter { char -> char.isDigit() || char == '.' }.take(15) },
+                        label = { Text("Corrected principal amount (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it.take(500) },
+                        label = { Text("Correction reason *") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            if (verified) {
+                TextButton(onClick = {
+                    val paise = principal.toBigDecimalOrNull()
+                        ?.setScale(2, java.math.RoundingMode.HALF_UP)
+                        ?.movePointRight(2)
+                        ?.let { runCatching { it.longValueExact() }.getOrNull() }
+                    if (paise == null || paise <= 0L) {
+                        error = "Enter a positive principal amount."
+                        return@TextButton
+                    }
+                    if (reason.isBlank()) {
+                        error = "A correction reason is required."
+                        return@TextButton
+                    }
+                    scope.launch {
+                        try {
+                            repository.correctLoanPrincipal(loan.loanId, paise, reason)
+                            onSaved()
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Correction could not be saved."
+                        }
+                    }
+                }) { Text("Save audited correction") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+        dismissButton = if (verified) {
+            { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        } else null,
+    )
 }
 
 @Composable
@@ -892,6 +1093,8 @@ private fun CreateLoanDialog(
     }
     var durationDays by remember { mutableStateOf("90") }
     var jewelleryDrafts by remember { mutableStateOf(listOf(JewelleryDraft())) }
+    var loanDate by remember { mutableStateOf(LocalDate.now(ZoneOffset.UTC).toString()) }
+    var backdateReason by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -963,6 +1166,19 @@ private fun CreateLoanDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    listOf("1 Customer", "2 Jewellery", "3 Loan", "4 Review").forEachIndexed { index, label ->
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (index == 0) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 OutlinedButton(onClick = { customerMenu = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(selectedCustomer?.let { "${it.fullName} · ${it.mobileNumber}" } ?: "Select customer")
                 }
@@ -1027,6 +1243,23 @@ private fun CreateLoanDialog(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                }
+                OutlinedTextField(
+                    value = loanDate,
+                    onValueChange = { loanDate = it.filter { char -> char.isDigit() || char == '-' }.take(10) },
+                    label = { Text("Loan date (YYYY-MM-DD)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val parsedLoanDate = runCatching { LocalDate.parse(loanDate) }.getOrNull()
+                if (parsedLoanDate != null && parsedLoanDate.isBefore(LocalDate.now(ZoneOffset.UTC))) {
+                    OutlinedTextField(
+                        value = backdateReason,
+                        onValueChange = { backdateReason = it.take(500) },
+                        label = { Text("Backdated disbursement reason *") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 OutlinedTextField(
                     annualRate,
@@ -1281,14 +1514,27 @@ private fun CreateLoanDialog(
                         error = "Confirm the eligibility override and provide its reason."
                         return@TextButton
                     }
-                    val disbursement = System.currentTimeMillis()
-                    val dueDate = LocalDate.now(ZoneOffset.UTC).plusDays(days.toLong())
+                    val selectedLoanDate = runCatching { LocalDate.parse(loanDate) }.getOrElse {
+                        error = "Enter a valid loan date in YYYY-MM-DD format."
+                        return@TextButton
+                    }
+                    val today = LocalDate.now(ZoneOffset.UTC)
+                    if (selectedLoanDate.isAfter(today)) {
+                        error = "Future loan dates are not allowed."
+                        return@TextButton
+                    }
+                    if (selectedLoanDate.isBefore(today) && backdateReason.isBlank()) {
+                        error = "Provide a reason for the backdated disbursement."
+                        return@TextButton
+                    }
+                    val disbursement = selectedLoanDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    val dueDate = selectedLoanDate.plusDays(days.toLong())
                         .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
                     val code = AppRepository.newLoanCode()
                     val loan = LoanEntity(
                         customerId = customer.customerId,
                         loanCode = code,
-                        registrationDateEpoch = disbursement,
+                        registrationDateEpoch = System.currentTimeMillis(),
                         disbursementDateEpoch = disbursement,
                         principalAmount = principalValue,
                         interestRate = rateValue,
@@ -1326,6 +1572,7 @@ private fun CreateLoanDialog(
                                 items,
                                 itemAttachments,
                                 eligibilityOverrideReason.takeIf { principalPaise > totalEligiblePaise },
+                                backdateReason.takeIf { it.isNotBlank() },
                             )
                             onSaved()
                         } catch (e: Exception) {

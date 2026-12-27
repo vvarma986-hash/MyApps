@@ -47,6 +47,9 @@ interface LoanDao {
     @Query("UPDATE loans SET status = :status WHERE loanId = :loanId")
     suspend fun updateStatus(loanId: Long, status: String)
 
+    @Update
+    suspend fun update(loan: LoanEntity): Int
+
     @Query(
         "UPDATE loans SET status = 'APPROVED' " +
             "WHERE loanId = :loanId AND status = 'PENDING_APPROVAL' AND isArchived = 0"

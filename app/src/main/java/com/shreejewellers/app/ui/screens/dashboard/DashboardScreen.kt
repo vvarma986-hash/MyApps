@@ -5,13 +5,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +79,7 @@ private data class HighRiskLoan(
 private data class HomeFeature(
     val title: String,
     val description: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val action: () -> Unit,
 )
 
@@ -183,72 +201,58 @@ fun DashboardScreen(
         }
     }
 
-    val features = listOf(
-        HomeFeature("Customers & loan history", "Find customers and their cases", onOpenCustomers),
-        HomeFeature("Loan cases", "Search and manage all cases", onOpenLoans),
-        HomeFeature("Payments & settlement", "Collect, correct, or settle", onOpenPayments),
-        HomeFeature("Due & reminders", "Maturity and risk monitoring", onOpenDue),
-        HomeFeature("Reports", "Ledger and financial summaries", onOpenReports),
-        HomeFeature("Receipts", "Open loan and payment receipts", onOpenReceipts),
-        HomeFeature("Jewellery & valuation", "Pledged items and valuations", onOpenJewellery),
-        HomeFeature("Data backup & restore", "Manage encrypted backups", onOpenBackup),
-        HomeFeature("Settings", "Branding and app configuration", onOpenSettings),
+    val primaryFeatures = listOf(
+        HomeFeature("Search Records", "Customers, loans and jewellery", Icons.Filled.Search, onOpenLoans),
+        HomeFeature("Collect Payment", "Record or settle payments", Icons.Filled.Payments, onOpenPayments),
+        HomeFeature("Loan Alerts", "Due and risk monitoring", Icons.Filled.Notifications, onOpenDue),
+        HomeFeature("Reports", "Ledger and financial summaries", Icons.Filled.Assessment, onOpenReports),
+    )
+    val quickFeatures = listOf(
+        HomeFeature("Customers & History", "Customer records", Icons.Filled.People, onOpenCustomers),
+        HomeFeature("Jewellery & Valuation", "Pledged items", Icons.Filled.Diamond, onOpenJewellery),
+        HomeFeature("Receipts", "Payment documents", Icons.Filled.ReceiptLong, onOpenReceipts),
     )
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 104.dp),
+        columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(businessName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                Text("Business overview", style = MaterialTheme.typography.headlineMedium)
-                Text("Customers, loans, collections, and collateral at a glance.")
-                Button(onClick = onRegisterLoan, modifier = Modifier.fillMaxWidth()) {
-                    Text("Register new loan")
+                Text("Welcome", style = MaterialTheme.typography.titleMedium)
+                Text("Jewellery Loan Management", style = MaterialTheme.typography.titleSmall)
+                Button(
+                    onClick = onRegisterLoan,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                    ),
+                ) {
+                    Text("+  REGISTER NEW LOAN", style = MaterialTheme.typography.titleMedium)
                 }
-                if (highRiskLoans.isEmpty()) {
-                    Text(
-                        "No active high-risk loans",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                } else {
-                    Text("HIGH-RISK LOANS", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
-                    highRiskLoans.forEach { entry ->
-                        HighRiskLoanCard(entry) { onOpenLoanDetails(entry.row.loan.loanId) }
-                    }
-                    Button(onClick = onOpenRedAlerts, modifier = Modifier.fillMaxWidth()) {
-                        Text("View all high-risk loans")
-                    }
-                }
-                Text("Main options", style = MaterialTheme.typography.titleLarge)
             }
         }
-        items(features) { feature ->
-            FeatureCard(feature)
+        items(primaryFeatures) { feature ->
+            PrimaryFeatureCard(feature, alertCount = if (feature.title == "Loan Alerts") highRiskLoans.size else 0)
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(
-                "Business overview",
+                "Quick Access",
                 modifier = Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
             )
         }
-        item { MetricCard("Outstanding principal", formatRupees(overview.principalOutstanding), onOpenLoans) }
-        item { MetricCard("Unpaid interest", formatRupees(overview.unpaidInterest), onOpenLoans) }
-        item { MetricCard("Active loans", overview.activeLoans.toString(), onOpenLoans) }
-        item { MetricCard("Overdue loans", overview.overdueLoans.toString(), onOpenDue) }
-        item { MetricCard("Red alert loans", overview.redAlertLoans.toString(), onOpenRedAlerts) }
-        item { MetricCard("Maturing today", overview.dueToday.toString(), onOpenDue) }
-        item { MetricCard("Today's collections", formatRupees(overview.todayCollections), onOpenReceipts) }
-        item { MetricCard("Total active exposure", formatRupees(overview.activeExposure), onOpenLoans) }
+        items(quickFeatures) { feature ->
+            QuickFeatureCard(feature)
+        }
         overviewError?.let { message ->
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(message, color = MaterialTheme.colorScheme.error)
@@ -285,19 +289,68 @@ private fun HighRiskLoanCard(loan: HighRiskLoan, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FeatureCard(feature: HomeFeature) {
+private fun PrimaryFeatureCard(feature: HomeFeature, alertCount: Int) {
     Card(
         onClick = feature.action,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 112.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Text(feature.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text(feature.description, style = MaterialTheme.typography.bodySmall)
+            if (feature.title == "Loan Alerts" && alertCount > 0) {
+                BadgedBox(badge = { Badge { Text(if (alertCount > 99) "99+" else alertCount.toString()) } }) {
+                    Icon(
+                        feature.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(34.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                Icon(
+                    feature.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                feature.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickFeatureCard(feature: HomeFeature) {
+    Card(
+        onClick = feature.action,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        ) {
+            Icon(
+                feature.icon,
+                contentDescription = null,
+                modifier = Modifier.size(26.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                feature.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }

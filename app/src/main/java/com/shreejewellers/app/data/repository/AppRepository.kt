@@ -269,6 +269,21 @@ class AppRepository(context: Context) {
     suspend fun getLoan(loanId: Long): LoanEntity? =
         withContext(Dispatchers.IO) { db.loanDao().findById(loanId) }
 
+    suspend fun getCustomer(customerId: Long): CustomerEntity? =
+        withContext(Dispatchers.IO) { db.customerDao().findById(customerId) }
+
+    suspend fun getLoanTransactions(loanId: Long): List<LoanTransactionEntity> =
+        withContext(Dispatchers.IO) { db.transactionDao().getForLoan(loanId) }
+
+    suspend fun getCustomerAttachments(customerId: Long): List<RecordAttachmentEntity> =
+        withContext(Dispatchers.IO) { db.attachmentDao().getForCustomer(customerId) }
+
+    suspend fun getJewelleryAttachments(itemId: Long): List<RecordAttachmentEntity> =
+        withContext(Dispatchers.IO) { db.attachmentDao().getForJewelleryItem(itemId) }
+
+    suspend fun getLoanAuditHistory(loanId: Long): List<AuditLogEntity> =
+        withContext(Dispatchers.IO) { db.auditLogDao().forLoan(loanId) }
+
     suspend fun hasCustomerMessageConsent(customerId: Long): Boolean =
         withContext(Dispatchers.IO) {
             db.settingsDao().readValue(messageConsentKey(customerId)) == "GRANTED"
@@ -610,6 +625,7 @@ class AppRepository(context: Context) {
         jewelleryItems: List<JewelleryItemEntity>,
         itemAttachments: List<List<LoanItemAttachmentDraft>> = emptyList(),
         eligibilityOverrideReason: String? = null,
+        backdateReason: String? = null,
     ): Long =
         withContext(Dispatchers.IO) {
             requireRatesConfirmedForToday()
@@ -664,6 +680,15 @@ class AppRepository(context: Context) {
             }
             require(loan.disbursementDateEpoch <= loan.maturityDateEpoch) {
                 "Maturity date must not precede the disbursement date."
+            }
+            val loanDate = java.time.Instant.ofEpochMilli(loan.disbursementDateEpoch)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            val today = LocalDate.now(java.time.ZoneId.systemDefault())
+            require(!loanDate.isAfter(today)) { "Future loan dates are not allowed." }
+            if (loanDate.isBefore(today)) {
+                require(!backdateReason.isNullOrBlank()) {
+                    "Provide a reason for the backdated disbursement."
+                }
             }
             require(itemAttachments.isEmpty() || itemAttachments.size == jewelleryItems.size) {
                 "Each item photo must match an item in this loan."
@@ -749,6 +774,17 @@ class AppRepository(context: Context) {
                             message = "Principal ₹${principalDecimal} exceeds eligible amount " +
                                 "₹${java.math.BigDecimal.valueOf(eligibleTotalPaise, 2)}. Reason: " +
                                 eligibilityOverrideReason!!.trim(),
+                            createdAtEpoch = System.currentTimeMillis(),
+                        )
+                    )
+                }
+                if (loanDate.isBefore(today) && !backdateReason.isNullOrBlank()) {
+                    db.auditLogDao().insert(
+                        AuditLogEntity(
+                            entityType = "LOAN",
+                            entityId = loanId,
+                            action = "BACKDATED_DISBURSEMENT",
+                            message = "Loan disbursement date set to $loanDate. Reason: ${backdateReason.trim()}",
                             createdAtEpoch = System.currentTimeMillis(),
                         )
                     )
@@ -939,6 +975,36 @@ class AppRepository(context: Context) {
                 )
             )
             transactionIds
+        }
+    }
+
+    suspend fun correctLoanPrincipal(
+        loanId: Long,
+        updatedPrincipalPaise: Long,
+        reason: String,
+    ): Unit = withContext(Dispatchers.IO) {
+        require(reason.isNotBlank()) { "A correction reason is required." }
+        require(updatedPrincipalPaise > 0L) { "Principal must be positive." }
+        db.withTransaction {
+            val loan = checkNotNull(db.loanDao().findById(loanId)) { "Loan not found." }
+            val originalPaise = loan.principalPaise ?: toPaise(loan.principalDecimal)
+            check(originalPaise != updatedPrincipalPaise) { "The principal amount has not changed." }
+            db.loanDao().update(
+                loan.copy(
+                    principalAmount = java.math.BigDecimal.valueOf(updatedPrincipalPaise, 2).toDouble(),
+                    principalPaise = updatedPrincipalPaise,
+                )
+            )
+            db.auditLogDao().insert(
+                AuditLogEntity(
+                    entityType = "LOAN",
+                    entityId = loanId,
+                    action = "PRINCIPAL_CORRECTED",
+                    message = "Principal corrected from ₹${java.math.BigDecimal.valueOf(originalPaise, 2)} " +
+                        "to ₹${java.math.BigDecimal.valueOf(updatedPrincipalPaise, 2)}. Reason: ${reason.trim()}",
+                    createdAtEpoch = System.currentTimeMillis(),
+                )
+            )
         }
     }
 

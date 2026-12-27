@@ -24,4 +24,10 @@ interface AuditLogDao {
             "ORDER BY createdAtEpoch DESC LIMIT 20"
     )
     suspend fun customerMessageHistory(customerId: Long): List<AuditLogEntity>
+
+    @Query(
+        "SELECT * FROM audit_logs WHERE entityType = 'LOAN' AND entityId = :loanId " +
+            "ORDER BY createdAtEpoch DESC"
+    )
+    suspend fun forLoan(loanId: Long): List<AuditLogEntity>
 }
