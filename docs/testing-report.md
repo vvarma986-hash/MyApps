@@ -1,28 +1,39 @@
 # Tests and verification
 
-## Unit test coverage
+## JVM test coverage
 
-The current JVM unit test suite is `app/src/test/java/com/shreejewellers/app/FinancialCalculatorTest.kt`. It contains five tests covering simple-interest rounding and elapsed days, gold valuation by purity, principal/interest payment balance effects, payment reversal, and invalid purity input.
+Unit tests cover fixed-30-day and legacy actual/365 calculations, repayment-date principal changes, interest-first combined payment allocation, percentage-purity gold/silver market values, eligibility separation, legacy purity display conversion, same-day/next-local-day rate confirmation policy, current mixed-metal risk calculations at 90%/100%/above 100%, maturity reasons, PIN hashing, and ledger summary/reversal behavior.
 
-Run the suite from the repository root on Windows:
+Run unit tests from the repository root on Windows:
 
 ```powershell
-.\gradlew.bat testDebugUnitTest
+.\gradlew.bat :app:testDebugUnitTest
 ```
 
-GitHub Actions also runs `testDebugUnitTest` when code is pushed to a `feature/**` branch and for pull requests targeting `main`. A passing unit-test job does not mean the app has passed device or production testing.
+Room migration tests cover migrations 2→3 through 6→7, including preservation of legacy purity and original valuation fields. Run them with an emulator or connected device:
 
-## Verification status in this workspace
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
 
-The test command could not run here because no Android SDK is configured (`ANDROID_HOME` or `local.properties` is missing). This is an environment setup issue, not a reported test failure. Configure Android SDK Platform 35 and rerun the command before relying on local results. CI installs the SDK on its runner.
+## Latest workspace verification
 
-## Not covered by the current automated tests
+The following command completed successfully with Android SDK Platform 35 after the percentage-purity, daily-rate, current-risk, attachment, and schema-v7 changes:
 
-- Android instrumentation/UI tests and physical-device or emulator smoke tests
-- SQLCipher/Room persistence, migrations, and app restart behavior on a device
-- Customer, loan, payment, and settlement user workflows
-- End-to-end encrypted backup/restore on a physical device
-- Notifications, messaging, reports, or PDF output
-- Independent financial/accounting, privacy, security, or production-readiness review
+```powershell
+.\gradlew.bat :app:compileDebugKotlin :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleDebug
+```
 
-Do not treat passing calculator unit tests or a successful APK build as production certification.
+This confirms Kotlin compilation, the JVM unit suite, compilation of the Android instrumentation tests, and debug APK assembly. The migration tests were **not executed** because no emulator or connected Android device was available. APK output: `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Not covered by automated verification
+
+- Executed migration tests on a real emulator/device
+- Android UI and physical-device smoke tests for navigation, approval/disbursement, valuation, payment allocation, and settlement
+- End-to-end encrypted backup/restore and attachment round-trip
+- Notification permission behavior, immediate and periodic reminder delivery, and risk-alert deduplication on device
+- Photo/document picker behavior and PDF receipt/report rendering on devices
+- Receipt search and filter UI behavior; the app still uses existing loan screens rather than a standalone jewellery library
+- Independent financial/accounting, privacy, security, and production-readiness review
+
+Passing calculation tests or compiling a debug build is not financial, legal, privacy, or production certification.

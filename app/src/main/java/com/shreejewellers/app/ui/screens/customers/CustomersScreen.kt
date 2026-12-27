@@ -35,6 +35,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.shreejewellers.app.data.entity.CustomerEntity
 import com.shreejewellers.app.data.repository.AppRepository
+import com.shreejewellers.app.ui.components.RecordAttachmentsDialog
+import com.shreejewellers.app.ui.components.CustomerMessagingDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,7 +45,19 @@ fun CustomersScreen() {
     val repository = remember(context) { AppRepository(context) }
     var searchText by remember { mutableStateOf("") }
     var showAddCustomer by remember { mutableStateOf(false) }
-    val customersFlow = remember(repository, searchText) { repository.observeCustomers(searchText) }
+    var showArchived by remember { mutableStateOf(false) }
+    var editingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
+    var archiveTarget by remember { mutableStateOf<CustomerEntity?>(null) }
+    var attachmentCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
+    var messagingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val loans by remember(repository) { repository.observeLoans() }.collectAsState(initial = emptyList())
+    var loanHistoryCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
+    val customersFlow = remember(repository, searchText, showArchived) {
+        if (showArchived) repository.observeArchivedCustomers(searchText)
+        else repository.observeCustomers(searchText)
+    }
     val customers by customersFlow.collectAsState(initial = emptyList())
 
     LazyColumn(
@@ -60,10 +74,15 @@ fun CustomersScreen() {
             }
         }
         item {
+            TextButton(onClick = { showArchived = !showArchived }) {
+                Text(if (showArchived) "Show active customers" else "Show archived customers")
+            }
+        }
+        item {
             OutlinedTextField(
                 value = searchText,
                 onValueChange = { searchText = it },
-                label = { Text("Search name or mobile") },
+                label = { Text("Search name, mobile or customer ID") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -93,16 +112,135 @@ fun CustomersScreen() {
                         Text(listOf(customer.city, customer.district).filter(String::isNotBlank).joinToString(", "))
                     }
                     Text("Customer #${customer.customerId}", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (showArchived) {
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            repository.setCustomerArchived(customer.customerId, archived = false)
+                                            error = null
+                                        } catch (failure: Exception) {
+                                            error = failure.message ?: "Customer could not be restored."
+                                        }
+                                    }
+                                },
+                            ) { Text("Restore") }
+                        } else {
+                            TextButton(onClick = { editingCustomer = customer }) { Text("Edit") }
+                            TextButton(onClick = { loanHistoryCustomer = customer }) { Text("Loan history") }
+                            TextButton(onClick = { attachmentCustomer = customer }) { Text("Photos / files") }
+                            TextButton(onClick = { messagingCustomer = customer }) { Text("Message") }
+                            TextButton(onClick = { archiveTarget = customer }) { Text("Archive") }
+                        }
+                    }
                 }
             }
         }
+        error?.let { message ->
+            item { Text(message, color = MaterialTheme.colorScheme.error) }
+        }
     }
 
-    if (showAddCustomer) {
+    if (showAddCustomer || editingCustomer != null) {
         AddCustomerDialog(
             repository = repository,
-            onDismiss = { showAddCustomer = false },
-            onSaved = { showAddCustomer = false },
+            customer = editingCustomer,
+            onDismiss = {
+                showAddCustomer = false
+                editingCustomer = null
+            },
+            onSaved = {
+                showAddCustomer = false
+                editingCustomer = null
+            },
+        )
+    }
+
+    archiveTarget?.let { customer ->
+        AlertDialog(
+            onDismissRequest = { archiveTarget = null },
+            title = { Text("Archive customer?") },
+            text = { Text("This hides ${customer.fullName} from active customers. Their loan and payment history is kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            repository.setCustomerArchived(customer.customerId, archived = true)
+                            archiveTarget = null
+                            error = null
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Customer could not be archived."
+                        }
+                    }
+                }) { Text("Archive") }
+            },
+            dismissButton = {
+                TextButton(onClick = { archiveTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    attachmentCustomer?.let { customer ->
+        RecordAttachmentsDialog(
+            title = "${customer.fullName} · photos and documents",
+            customerId = customer.customerId,
+            repository = repository,
+            customerWorkflow = true,
+            onDismiss = { attachmentCustomer = null },
+        )
+    }
+
+    loanHistoryCustomer?.let { customer ->
+        val customerLoans = loans.filter { it.loan.customerId == customer.customerId }
+            .sortedByDescending { it.loan.registrationDateEpoch }
+        AlertDialog(
+            onDismissRequest = { loanHistoryCustomer = null },
+            title = { Text("${customer.fullName} · loan history") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (customerLoans.isEmpty()) {
+                        Text("No loan cases are recorded for this customer.")
+                    } else {
+                        customerLoans.forEach { row ->
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(row.loan.loanCode, style = MaterialTheme.typography.titleSmall)
+                                    Text("Status: ${row.loan.status}")
+                                    Text("Principal: ₹${"%.2f".format(java.util.Locale.US, row.loan.principalAmount)}")
+                                    Text(
+                                        "Registered: " +
+                                            java.time.Instant.ofEpochMilli(row.loan.registrationDateEpoch)
+                                                .atZone(java.time.ZoneOffset.UTC).toLocalDate(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { loanHistoryCustomer = null }) { Text("Done") }
+            },
+        )
+    }
+
+    messagingCustomer?.let { customer ->
+        CustomerMessagingDialog(
+            customer = customer,
+            repository = repository,
+            onDismiss = { messagingCustomer = null },
         )
     }
 }
@@ -110,24 +248,26 @@ fun CustomersScreen() {
 @Composable
 private fun AddCustomerDialog(
     repository: AppRepository,
+    customer: CustomerEntity?,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var mobile by remember { mutableStateOf("") }
-    var alternateMobile by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf("") }
-    var district by remember { mutableStateOf("") }
-    var pinCode by remember { mutableStateOf("") }
-    var remarks by remember { mutableStateOf("") }
+    var name by remember(customer) { mutableStateOf(customer?.fullName.orEmpty()) }
+    var mobile by remember(customer) { mutableStateOf(customer?.mobileNumber.orEmpty()) }
+    var alternateMobile by remember(customer) { mutableStateOf(customer?.alternateMobile.orEmpty()) }
+    var whatsappNumber by remember(customer) { mutableStateOf(customer?.whatsappNumber.orEmpty()) }
+    var address by remember(customer) { mutableStateOf(customer?.address.orEmpty()) }
+    var city by remember(customer) { mutableStateOf(customer?.city.orEmpty()) }
+    var district by remember(customer) { mutableStateOf(customer?.district.orEmpty()) }
+    var pinCode by remember(customer) { mutableStateOf(customer?.pinCode.orEmpty()) }
+    var remarks by remember(customer) { mutableStateOf(customer?.remarks.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Register customer") },
+        title = { Text(if (customer == null) "Register customer" else "Edit customer") },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
@@ -145,6 +285,13 @@ private fun AddCustomerDialog(
                     alternateMobile,
                     { alternateMobile = it },
                     label = { Text("Alternate mobile") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    whatsappNumber,
+                    { whatsappNumber = it },
+                    label = { Text("WhatsApp number") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                 )
@@ -175,19 +322,22 @@ private fun AddCustomerDialog(
                     error = null
                     scope.launch {
                         try {
-                            repository.addCustomer(
-                                CustomerEntity(
-                                    fullName = name.trim(),
-                                    mobileNumber = mobile.trim(),
-                                    alternateMobile = alternateMobile.trim().ifBlank { null },
-                                    address = address.trim(),
-                                    city = city.trim(),
-                                    district = district.trim(),
-                                    pinCode = pinCode.trim(),
-                                    registrationDateEpoch = System.currentTimeMillis(),
-                                    remarks = remarks.trim().ifBlank { null },
-                                )
+                            val record = CustomerEntity(
+                                customerId = customer?.customerId ?: 0L,
+                                fullName = name.trim(),
+                                mobileNumber = mobile.trim(),
+                                alternateMobile = alternateMobile.trim().ifBlank { null },
+                                whatsappNumber = whatsappNumber.trim().ifBlank { null },
+                                address = address.trim(),
+                                city = city.trim(),
+                                district = district.trim(),
+                                pinCode = pinCode.trim(),
+                                registrationDateEpoch = customer?.registrationDateEpoch
+                                    ?: System.currentTimeMillis(),
+                                remarks = remarks.trim().ifBlank { null },
                             )
+                            if (customer == null) repository.addCustomer(record)
+                            else repository.updateCustomer(record)
                             onSaved()
                         } catch (e: Exception) {
                             error = e.message ?: "Customer could not be saved."
@@ -195,7 +345,7 @@ private fun AddCustomerDialog(
                         }
                     }
                 },
-            ) { Text("Save") }
+            ) { Text(if (customer == null) "Save" else "Update") }
         },
         dismissButton = {
             TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }

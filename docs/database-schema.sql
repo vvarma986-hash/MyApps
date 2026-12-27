@@ -1,6 +1,5 @@
--- Room database version 2. The authoritative Room schema export is:
--- app/schemas/com.shreejewellers.app.data.AppDatabase/2.json
--- This schema has indexes but does not declare foreign keys.
+-- Room database version 7. This is a human-readable schema summary and does not declare foreign keys.
+-- App configuration uses application_settings key/value rows.
 
 CREATE TABLE customers (
     customerId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -31,7 +30,8 @@ CREATE TABLE loans (
     maturityDateEpoch INTEGER NOT NULL,
     status TEXT NOT NULL,
     remarks TEXT,
-    isArchived INTEGER NOT NULL
+    isArchived INTEGER NOT NULL,
+    principalPaise INTEGER
 );
 
 CREATE TABLE jewellery_items (
@@ -46,7 +46,21 @@ CREATE TABLE jewellery_items (
     netGoldWeight REAL NOT NULL,
     purity INTEGER NOT NULL,
     hallmark TEXT,
-    remarks TEXT
+    remarks TEXT,
+    metalType TEXT NOT NULL DEFAULT 'GOLD',
+    valuationRatePerGram TEXT,
+    valuationPercentage TEXT,
+    calculatedValuePaise INTEGER,
+    manualAdjustmentPaise INTEGER,
+    acceptedValuePaise INTEGER,
+    valuationDateEpoch INTEGER,
+    manualAdjustmentReason TEXT,
+    purityPercentage TEXT,
+    eligibleValuePaise INTEGER,
+    currentMarketValuePaise INTEGER,
+    currentEligibleValuePaise INTEGER,
+    currentRatePerGram TEXT,
+    currentValuationDateEpoch INTEGER
 );
 
 CREATE TABLE gold_rates (
@@ -69,7 +83,8 @@ CREATE TABLE loan_transactions (
     method TEXT NOT NULL,
     receiptNumber TEXT NOT NULL,
     remarks TEXT,
-    reversalOfTransactionId INTEGER
+    reversalOfTransactionId INTEGER,
+    amountPaise INTEGER
 );
 
 CREATE TABLE audit_logs (
@@ -88,6 +103,17 @@ CREATE TABLE application_settings (
     updatedAtEpoch INTEGER NOT NULL
 );
 
+CREATE TABLE record_attachments (
+    attachmentId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    customerId INTEGER,
+    jewelleryItemId INTEGER,
+    displayName TEXT NOT NULL,
+    mimeType TEXT NOT NULL,
+    byteSize INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    createdAtEpoch INTEGER NOT NULL
+);
+
 CREATE UNIQUE INDEX index_loans_loanCode ON loans(loanCode);
 CREATE INDEX index_loans_customerId ON loans(customerId);
 CREATE INDEX index_loans_status_isArchived ON loans(status, isArchived);
@@ -101,3 +127,7 @@ CREATE INDEX index_loan_transactions_reversalOfTransactionId
     ON loan_transactions(reversalOfTransactionId);
 CREATE UNIQUE INDEX index_loan_transactions_receiptNumber
     ON loan_transactions(receiptNumber);
+CREATE INDEX index_record_attachments_customerId
+    ON record_attachments(customerId);
+CREATE INDEX index_record_attachments_jewelleryItemId
+    ON record_attachments(jewelleryItemId);
